@@ -4,6 +4,10 @@ import pandas as pd
 import streamlit as st
 
 from .common import load_data
+from natural_sort import natural_sort_frame, natural_sorted  # noqa: E402  (common 이 backend 를 sys.path 에 올린다)
+
+# 이름 선택지는 자연 정렬(DB_Test2 < DB_Test10)로 보인다. SQL 로 이름을 ORDER BY 하면 글자 순서(DB_Test10 이
+# 먼저)라 이름 정렬은 파이썬에서 한다.
 
 
 def _init_state(key_prefix):
@@ -43,7 +47,7 @@ def render_search_filters(key_prefix="ws"):
                 "JOIN part p ON w.part_code = p.part_code "
                 "WHERE p.project_code IS NOT NULL AND p.project_code != ''")
             projs_df = load_data(proj_query)
-            projs = projs_df['project_code'].tolist() if not projs_df.empty else []
+            projs = natural_sorted(projs_df['project_code'].tolist()) if not projs_df.empty else []
             selected_projs = st.multiselect(
                 "1. 연구 프로젝트 명", projs,
                 default=[p for p in st.session_state[k_projs] if p in projs],
@@ -64,10 +68,9 @@ def render_search_filters(key_prefix="ws"):
                 for k, v in zip(proj_keys, selected_projs):
                     part_params[k] = v
                 part_query += f" WHERE p.project_code IN ({', '.join([':' + k for k in proj_keys])})"
-            part_query += " ORDER BY display_part"
 
             part_codes_df = load_data(part_query, params=part_params)
-            part_codes = part_codes_df['display_part'].tolist() if not part_codes_df.empty else []
+            part_codes = natural_sorted(part_codes_df['display_part'].tolist()) if not part_codes_df.empty else []
             selected_parts = st.multiselect(
                 "2. Part 명 (사용자 지정 우선)", part_codes,
                 default=[p for p in st.session_state[k_parts] if p in part_codes],
@@ -97,8 +100,9 @@ def render_search_filters(key_prefix="ws"):
 
             if filters_sql:
                 job_iteration_query += " WHERE " + " AND ".join(filters_sql)
-            job_iteration_query += " ORDER BY p.part_name, j.start_time ASC"
-            job_iter_df = load_data(job_iteration_query, params=iter_params)
+            job_iteration_query += " ORDER BY j.start_time ASC, j.job_id ASC"
+            # 부품은 자연 정렬, 같은 부품 안에서는 가공 시각 순 (안정 정렬이라 SQL 의 시각 순서가 남는다)
+            job_iter_df = natural_sort_frame(load_data(job_iteration_query, params=iter_params), 'part_name')
 
             job_options = []
             job_id_mapping = {}
@@ -139,7 +143,7 @@ def render_search_filters(key_prefix="ws"):
         with c5:
             mach_query = "SELECT DISTINCT machining_type FROM job WHERE machining_type IS NOT NULL AND machining_type != ''"
             mach_df = load_data(mach_query)
-            machs = mach_df['machining_type'].tolist() if not mach_df.empty else []
+            machs = natural_sorted(mach_df['machining_type'].tolist()) if not mach_df.empty else []
             selected_machs = st.multiselect(
                 "5. 가공 종류 (선택사항)", machs,
                 default=[m for m in st.session_state[k_machs] if m in machs],

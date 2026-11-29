@@ -14,6 +14,7 @@ from .tool_picker import render_tool_picker
 from cad_viewer_component import render_cad_viewer
 import tool_assignment as ta
 from job_manager import material_is_known, normalize_stock
+from natural_sort import natural_sorted
 from parsers.nc_parser import nc_program_name, tool_specs_for_workplan
 from tdms_alignment import program_key, read_tdms_programs, same_program
 from tool_codes import format_tool_code
@@ -59,7 +60,7 @@ def _list_projects(base_raw_dir):
         names |= {str(v) for v in df['project_code'].tolist() if v}
     except Exception:
         pass
-    return sorted(names, key=str.lower)
+    return natural_sorted(names)       # 대소문자 구분 없이, 이름 속 번호는 수로 (Proj2 < Proj10)
 
 
 def _list_parts(base_raw_dir, project_name):
@@ -74,7 +75,7 @@ def _list_parts(base_raw_dir, project_name):
         names |= {str(v) for v in df['part_name'].tolist() if v}
     except Exception:
         pass
-    return sorted(names, key=str.lower)
+    return natural_sorted(names)
 
 
 def _list_jobs(project_name, part_name):
@@ -108,7 +109,7 @@ def _list_materials():
     except Exception:
         return []
     names = {str(v).strip() for v in df['material_code'].tolist() if material_is_known(v)}
-    return sorted(names, key=str.lower)
+    return natural_sorted(names)
 
 
 def _part_material(part_name):

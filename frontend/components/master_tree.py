@@ -3,7 +3,8 @@ import streamlit as st
 
 from .common import load_data
 from cad_viewer_component import render_cad_viewer
-from parsers.nc_geometry import feature_size_text  # noqa: E402  (common 이 backend 를 sys.path 에 올린다)
+from natural_sort import natural_sort_frame, natural_sorted  # noqa: E402  (common 이 backend 를 sys.path 에 올린다)
+from parsers.nc_geometry import feature_size_text  # noqa: E402
 from parsers.nc_parser import step_lines_text  # noqa: E402
 
 # 워킹스텝 = ISO 14649 의 가공 형상 · 공정(황삭/정삭)과 전략 · 절삭조건 · 공구가 같은 이어진 패스 (nc_parser 의
@@ -144,10 +145,11 @@ def render_master_tree():
         FROM part p
         LEFT JOIN workplan w ON p.part_code = w.part_code
         LEFT JOIN job j ON w.workplan_id = j.workplan_id
-        ORDER BY display_part
     """
     part_codes_df = load_data(part_query)
-    part_codes = [p for p in part_codes_df['display_part'].tolist() if pd.notnull(p)] if not part_codes_df.empty else []
+    # 자연 정렬 (DB_Test2 < DB_Test10). SQL 의 ORDER BY 는 글자 순서라 DB_Test10 이 먼저 온다.
+    part_codes = (natural_sorted(p for p in part_codes_df['display_part'].tolist() if pd.notnull(p))
+                  if not part_codes_df.empty else [])
 
     if 'mt_selected_parts' not in st.session_state:
         st.session_state.mt_selected_parts = []
@@ -202,7 +204,9 @@ def render_master_tree():
                 LEFT JOIN workplan_file_archive wfa ON wfa.workplan_id = w.workplan_id
                 WHERE p.part_name = :part
             """
-            part_wps = load_data(wp_query, params={"part": p_code})
+            # NC 프로그램 이름의 자연 정렬 (O911 < O1110), 같은 이름이면 workplan_id 순
+            part_wps = natural_sort_frame(load_data(wp_query + " ORDER BY w.workplan_id", params={"part": p_code}),
+                                          'program_code')
 
             if part_wps.empty:
                 st.info("해당 조건에 맞는 Workplan이 없습니다.")

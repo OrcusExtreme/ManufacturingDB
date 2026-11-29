@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from DB.database import get_db
 from DB.models import Job, MachineLog, SurfaceRoughness, Inspection, EnvMemo
 from api.serializers import model_to_dict, job_to_full_dict
+from natural_sort import natural_sorted
 
 router = APIRouter(tags=["Jobs & Machining Data"])
 
@@ -64,8 +65,9 @@ def get_job_machine_log(job_id: int, db: Session = Depends(get_db)):
 
 @router.get("/jobs/{job_id}/roughness")
 def get_job_roughness(job_id: int, db: Session = Depends(get_db)):
-    """특정 Job의 표면 조도(Ra, Rq, Rz) 측정 결과 목록을 조회합니다."""
-    items = db.query(SurfaceRoughness).filter(SurfaceRoughness.job_id == job_id).all()
+    """특정 Job의 표면 조도(Ra, Rq, Rz) 측정 결과 목록을 측정 위치 번호 순(1R, 2R, …, 10R)으로 조회합니다."""
+    items = natural_sorted(db.query(SurfaceRoughness).filter(SurfaceRoughness.job_id == job_id).all(),
+                           key=lambda r: r.measure_name)
     return {
         "job_id": job_id,
         "count": len(items),

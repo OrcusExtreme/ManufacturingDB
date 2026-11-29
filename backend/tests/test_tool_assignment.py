@@ -128,6 +128,17 @@ def test_tools_called_in_xml_reads_tool_numbers_in_order():
 # 지정 · 표시
 # ---------------------------------------------------------------------------
 
+def test_tools_are_listed_by_t_number_then_unmounted_stock(eng):
+    """공구 고르는 상자의 순서: T번호를 번호로(T9 < T10 < T100), 그다음 T번호 없는 재고(tool_id 순)."""
+    with eng.begin() as conn:
+        _insert_tools(conn, {40: dict(T06_WIDIN, tool_code="T100"), 41: dict(T06_WIDIN, tool_code="T10"),
+                             42: dict(T06_WIDIN, tool_code="T9")})
+    with eng.connect() as conn:
+        tools = ta.load_tools(conn)
+    assert list(tools) == [11, 6, 42, 41, 40, 30, 31]
+    assert [tools[i]["tool_code"] for i in tools][:5] == ["T01", "T06", "T9", "T10", "T100"]
+
+
 def test_without_assignment_the_job_shows_the_t_number_link(eng, jobs):
     with eng.connect() as conn:
         rows = ta.job_tool_rows(conn, jobs[0])

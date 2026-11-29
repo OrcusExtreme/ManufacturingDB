@@ -23,6 +23,7 @@ from decimal import Decimal
 
 from sqlalchemy import bindparam, inspect, text
 
+from natural_sort import natural_sorted
 from tool_codes import format_tool_code, index_by_number
 # 제원 글자 표기는 공구 마스터 CSV 내보내기와 같은 규칙(_cell_out)을 쓴다. 스냅샷과 새 마스터를
 # 글자로 비교하므로 규칙이 두 곳으로 갈라지면 같은 공구를 다른 공구로 보게 된다.
@@ -180,12 +181,13 @@ def has_table(conn):
 
 
 def load_tools(conn):
-    """공구 마스터 전체 {tool_id: 행}. 장착 공구(T번호 순) 다음에 미장착 재고."""
+    """공구 마스터 전체 {tool_id: 행}. 장착 공구(T번호 순: T9 · T10 · T100) 다음에 미장착 재고(tool_id 순).
+
+    T번호는 글자가 아니라 번호로 늘어놓는다 (SQL 의 ORDER BY tool_code 는 'T10' < 'T100' < 'T11').
+    """
     cols = ", ".join(SNAPSHOT_COLUMNS)
-    rows = conn.execute(text(
-        f"SELECT tool_id, {cols} FROM tool ORDER BY tool_code IS NULL, tool_code, tool_id"
-    )).mappings().all()
-    return {int(r["tool_id"]): dict(r) for r in rows}
+    rows = conn.execute(text(f"SELECT tool_id, {cols} FROM tool ORDER BY tool_id")).mappings().all()
+    return {int(r["tool_id"]): dict(r) for r in natural_sorted(rows, key=lambda r: r["tool_code"])}
 
 
 def auto_tool_ids(tools):

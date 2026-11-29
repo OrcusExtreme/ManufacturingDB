@@ -6,6 +6,7 @@ from DB.models import Job, SurfaceRoughness, SurfaceRoughnessArchive, Inspection
 from vault_manager import archive_file
 
 from job_manager import get_or_create_job
+from natural_sort import natural_sorted
 
 BACKEND_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 from vault_manager import PROCESSED_ROOT, RAW_DATA_ROOT   # 경로 기준은 vault_manager 한 곳
@@ -35,10 +36,13 @@ def _is_curve_csv(path, max_head_lines=80):
 
 
 def _find_curve_files(target_dir):
-    """Surface_Roughness 폴더의 CSV 중 평가곡선 파일만 골라 이름순으로 돌려준다."""
+    """Surface_Roughness 폴더의 CSV 중 평가곡선 파일만 골라 측정 번호 순(1R, 2R, …, 10R)으로 돌려준다.
+
+    이 순서대로 측정 행이 들어가므로(roughness_id) 글자 순서로 읽으면 10R, 11R, 1R, 20R … 순서로 쌓인다.
+    """
     files = []
     try:
-        names = sorted(os.listdir(target_dir))
+        names = natural_sorted(os.listdir(target_dir))
     except OSError:
         return files
     for name in names:

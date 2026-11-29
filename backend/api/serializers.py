@@ -2,6 +2,8 @@ import datetime
 import decimal
 from typing import Any, Dict, List, Optional, Set
 
+from natural_sort import natural_sorted
+
 # 보안상 외부 API 응답에서 무조건 제외해야 하는 컬럼명
 SENSITIVE_COLUMNS: Set[str] = {"password_hash", "token_hash"}
 
@@ -53,7 +55,8 @@ def job_to_full_dict(job: Any) -> Dict[str, Any]:
             data["part"] = model_to_dict(wp.part)
         else:
             data["part"] = None
-        data["workingsteps"] = [model_to_dict(ws) for ws in (wp.workingsteps or [])]
+        data["workingsteps"] = [model_to_dict(ws) for ws in sorted(wp.workingsteps or [],
+                                                                    key=lambda ws: (ws.step_order is None, ws.step_order or 0))]
     else:
         data["workplan"] = None
         data["part"] = None
@@ -62,8 +65,9 @@ def job_to_full_dict(job: Any) -> Dict[str, Any]:
     # 2. 장비 요약 로그 (MachineLog)
     data["machine_log"] = model_to_dict(job.machine_log) if job.machine_log else None
 
-    # 3. 표면 조도 측정값 목록 (SurfaceRoughness)
-    data["surface_roughness"] = [model_to_dict(r) for r in (job.surface_roughnesses or [])]
+    # 3. 표면 조도 측정값 목록 (SurfaceRoughness) — 측정 위치 번호 순 (1R, 2R, …, 10R)
+    data["surface_roughness"] = [model_to_dict(r) for r in natural_sorted(job.surface_roughnesses or [],
+                                                                          key=lambda r: r.measure_name)]
 
     # 4. 품질 검사 결과 (Inspection)
     data["inspection"] = model_to_dict(job.inspection) if job.inspection else None

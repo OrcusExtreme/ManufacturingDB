@@ -8,6 +8,7 @@ import streamlit as st
 import job_layout
 
 from .common import RAW_DATA_DIR, load_data
+from natural_sort import natural_sorted  # noqa: E402  (common 이 backend 를 sys.path 에 올린다)
 
 ALL = "(전체)"
 RAW_DIR = RAW_DATA_DIR
@@ -38,7 +39,10 @@ def _categorize(path):
 
 @st.cache_data(ttl=60)
 def _job_files(job_id, source_folder):
-    """Job 1건의 (실제 경로, 상대 경로) 목록. 원본 폴더가 있으면 폴더에서, 없으면 Vault/DB 아카이브에서 가져온다."""
+    """Job 1건의 (실제 경로, 상대 경로) 목록. 원본 폴더가 있으면 폴더에서, 없으면 Vault/DB 아카이브에서 가져온다.
+
+    상대 경로의 자연 정렬 순서다 (roughness_..._1R, 2R, …, 10R — 폴더를 읽은 순서는 글자 순서라 10R 이 먼저).
+    """
     folder = _job_folder(source_folder)
     if folder:
         found = []
@@ -47,7 +51,7 @@ def _job_files(job_id, source_folder):
                 abs_path = os.path.join(root, name)
                 found.append((abs_path, os.path.relpath(abs_path, folder).replace("\\", "/")))
         if found:
-            return found
+            return natural_sorted(found, key=lambda f: f[1])
 
     from recovery_engine import get_job_archive_files
 
@@ -56,7 +60,7 @@ def _job_files(job_id, source_folder):
         for abs_path, _base_name, arcname in items:
             if os.path.exists(abs_path):
                 archived.append((abs_path, arcname))
-    return archived
+    return natural_sorted(archived, key=lambda f: f[1])
 
 
 def _job_folder(source_folder):
@@ -95,7 +99,7 @@ def _part_cad_files(scoped):
         cad_dir = os.path.join(part_dir, job_layout.CAD_DIR)
         if os.path.isdir(cad_dir):
             found = [(os.path.join(cad_dir, name), f"{job_layout.CAD_DIR}/{name}")
-                     for name in sorted(os.listdir(cad_dir))
+                     for name in natural_sorted(os.listdir(cad_dir))
                      if os.path.isfile(os.path.join(cad_dir, name))]
             if found:
                 return found
@@ -224,13 +228,13 @@ def render_download_center():
 
     n1, n2, n3 = st.columns(3)
     with n1:
-        projects = sorted(catalog['project_name'].unique().tolist())
+        projects = natural_sorted(catalog['project_name'].unique().tolist())
         sel_project = st.selectbox(":material/counter_1: 프로젝트 (Project Name)", [ALL] + projects, key="dc_project")
 
     scoped = catalog if sel_project == ALL else catalog[catalog['project_name'] == sel_project]
 
     with n2:
-        parts = sorted(scoped['part_name'].unique().tolist())
+        parts = natural_sorted(scoped['part_name'].unique().tolist())
         sel_part = st.selectbox(":material/counter_2: 부품 (Part Name)", [ALL] + parts, key="dc_part")
 
     if sel_part != ALL:

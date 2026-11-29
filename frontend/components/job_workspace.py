@@ -15,6 +15,7 @@ from .filters import render_search_filters, render_job_table
 from .tool_picker import render_job_tools
 from cad_viewer_component import find_cad_file_name, render_cad_viewer
 from job_manager import material_is_known
+from natural_sort import natural_sort_frame, natural_sorted
 from weather_service import describe as describe_weather
 
 
@@ -615,7 +616,7 @@ def _render_analysis_tab(target_job_id, job_info, sr_df):
                         _empty_note("CNC 데이터 없음")
 
                 with tab2:
-                    daq_base_cols = sorted(set([c.replace('_max', '').replace('_min', '') for c in tdms_data.columns if ('DAQ-' in c or 'SOUND' in c) and ('_max' in c or '_min' in c)]))
+                    daq_base_cols = natural_sorted(set([c.replace('_max', '').replace('_min', '') for c in tdms_data.columns if ('DAQ-' in c or 'SOUND' in c) and ('_max' in c or '_min' in c)]))
                     if daq_base_cols:
                         selected_daq = st.multiselect("DAQ 채널", daq_base_cols, default=daq_base_cols[:1] if len(daq_base_cols) >= 1 else daq_base_cols, key="ws_daq_sel")
                         if selected_daq:
@@ -781,13 +782,16 @@ def render_job_workspace():
         return
 
     job_info = job_detail_df.iloc[0]
-    sr_df = load_data(
+    # 측정 위치 번호 순(1R, 2R, …, 10R). 행 id 순서는 예전 수집이 파일을 글자 순서(10R, 11R, 1R …)로 읽어
+    # 넣은 순서라 그대로 쓰지 않는다. 통계 표와 프로파일 곡선 목록이 이 순서를 함께 쓴다.
+    sr_df = natural_sort_frame(load_data(
         """SELECT s.measure_name, s.ra, s.rq, s.rz, a.profile_parquet_raw_path
              FROM surface_roughness s
              LEFT JOIN surface_roughness_archive a ON a.roughness_id = s.roughness_id
-             WHERE s.job_id = :jid""",
+             WHERE s.job_id = :jid
+             ORDER BY s.roughness_id""",
         params={"jid": target_job_id},
-    )
+    ), 'measure_name')
 
     _render_analysis_tab(target_job_id, job_info, sr_df)
 

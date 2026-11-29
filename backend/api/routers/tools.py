@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from DB.database import get_db
 from DB.models import Tool
 from api.serializers import model_to_dict
+from natural_sort import natural_sorted
 
 router = APIRouter(tags=["Tools"])
 
@@ -16,15 +17,18 @@ def list_tools(
     limit: int = Query(100, ge=1, le=500),
     db: Session = Depends(get_db)
 ):
-    """ISO 14649 공구 마스터 목록을 조회합니다."""
+    """ISO 14649 공구 마스터 목록을 조회합니다. 장착 공구를 T번호 순(T9 · T10 · T100)으로, 그다음 미장착 재고(tool_id 순)."""
     query = db.query(Tool)
     if iso_class:
         query = query.filter(Tool.iso14649_class == iso_class)
     if mounted_only:
         query = query.filter(Tool.tool_code.isnot(None))
 
-    total = query.count()
-    items = query.order_by(Tool.tool_code).offset(skip).limit(limit).all()
+    # T번호는 번호로 늘어놓는다 (SQL 의 ORDER BY tool_code 는 글자 순서이고 T번호 없는 재고가 맨 앞).
+    # 공구 마스터는 수십 행이라 모두 읽어 정렬한 뒤 자른다.
+    rows = natural_sorted(query.order_by(Tool.tool_id).all(), key=lambda t: t.tool_code)
+    total = len(rows)
+    items = rows[skip:skip + limit]
     return {
         "total": total,
         "items": [model_to_dict(t) for t in items]

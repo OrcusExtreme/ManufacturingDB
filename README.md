@@ -10,7 +10,7 @@
   <a href="https://www.sqlalchemy.org/"><img src="https://img.shields.io/badge/SQLAlchemy-2.0%2B-red.svg" alt="ORM" /></a>
   <a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-1.61%2B-FF4B4B.svg" alt="Frontend" /></a>
   <a href="https://www.iso.org/"><img src="https://img.shields.io/badge/Standard-ISO%2014649%20(STEP--NC)-green.svg" alt="Standard" /></a>
-  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.2-brightgreen.svg" alt="Release" /></a>
+  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.3-brightgreen.svg" alt="Release" /></a>
 </p>
 
 공작기계지능화실험실(Machine Tool Intelligence Lab)의 **통합 제조 데이터베이스 및 가공 데이터 분석 시스템**입니다.  
@@ -189,6 +189,7 @@ ManufacturingDB/
 │   ├── vault_layout.py               #   보관소 내부 경로 산출 규칙
 │   ├── file_archive.py               #   아카이브 레코드 조회 및 생성
 │   ├── job_manager.py                #   Job 레코드 생성 및 검증
+│   ├── natural_sort.py               #   이름 속 숫자 기준 자연 정렬 (1 < 2 < 10)
 │   ├── tool_assignment.py            #   Job별 사용 공구 지정 및 제원 스냅샷 관리
 │   ├── weather_service.py            #   가공 시각 외기 온습도·날씨 자동 기록 데몬 (Open-Meteo)
 │   ├── recovery_engine.py            #   보관소 및 DB 기반 복원 엔진
@@ -238,6 +239,7 @@ ManufacturingDB/
 │       ├── test_pipeline_two_files.py # 합성 TDMS+NC 수집 흐름 전체 회귀 테스트 (도착 순서·중단·불일치·늦은 XML)
 │       ├── test_compare_xml_tdms.py  #   XML 대 TDMS 비교표 판정 테스트
 │       ├── test_sync_column_comments.py # 운영 DB 주석 반영 계획·DDL 테스트
+│       ├── test_natural_sort.py      #   자연 정렬(측정 위치·T번호·부품명) · 조도 CSV · API 순서 테스트
 │       ├── test_release_version.py   #   배포 판 번호(README·대시보드·컨트롤러) 일치 검사
 │       └── verify_e2e_cutting_conditions.py # 절삭조건 E2E 데이터베이스 연동 검증
 │
@@ -526,6 +528,18 @@ Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니�
 ---
 
 ## 릴리즈 노트 (Release Notes)
+
+### [V3.3.3] - 2026-11-29
+이름 속 번호를 **번호 순서(자연 정렬)**로 보이도록 고쳤습니다. 조도 측정 위치가 `10R, 11R, 1R, 20R, 2R …` 처럼 글자 순서로 보이던 문제입니다 (사이트 PC Job 5 의 `20261124_1R … 32R`). 스키마 · 데이터 변경은 없습니다.
+
+- **새 모듈 `natural_sort.py`**: 이름을 숫자 덩어리와 나머지로 나눠 숫자는 수로(1 < 2 < 10), 나머지는 대소문자 구분 없이 비교. 빈 값은 맨 뒤
+- **표면조도**:
+  - Job 워크스페이스의 조도 측정 통계 표와 단면 프로파일 선택, REST API `/jobs/{id}/roughness` · `/jobs/{id}/full` 이 측정 위치 번호 순
+  - 수집기가 조도 CSV 를 번호 순으로 읽어 새로 들어오는 측정 행의 id 도 번호 순. 이미 들어간 행의 id 는 그대로 두고 화면 · API 가 이름으로 정렬
+- **그 밖의 목록도 번호 순**: 검색 필터(프로젝트 · Part · N차 가공 · 가공 종류), 계층형 마스터 데이터(Part · Workplan), 데이터 삽입(프로젝트 · 부품 · 소재), 데이터 다운로드(프로젝트 · 부품 · CAD · Job 파일 목록), 공구 고르는 상자(T번호 순 — T9 < T10 < T100), DAQ 채널 목록
+- REST API `/jobs/{id}/full` 의 워킹스텝은 `step_order` 순, `/tools` 는 T번호 순 다음 T번호 없는 재고 (예전에는 재고가 맨 앞이고 T번호는 글자 순서)
+- 표 머리글을 눌러 정렬하면 Streamlit 자체 규칙(글자 순서)으로 정렬됩니다. 머리글의 화살표가 없어질 때까지 누르면 다시 번호 순서입니다. DB 탐색기는 DB 에 들어간 순서(id) 그대로입니다
+- **테스트**: `test_natural_sort.py`(측정 위치 · T번호 · 부품명 · 빈 값 · 표 정렬, 조도 CSV 읽는 순서, API 조도 · 공구 목록), `test_tool_assignment.py`(공구 고르는 상자 순서)
 
 ### [V3.3.2] - 2026-11-26
 워킹스텝을 **ISO 14649 기준(가공 형상 · 공정과 전략 · 절삭조건 · 공구)**으로 나누도록 고쳤습니다. V3.3.0 까지는 같은 S·F 로 이어 깎은 패스를 형상과 상관없이 합쳤고(Job 1 → 1행), V3.3.1 은 절삭 패스(자리)마다 나눠 슬롯 하나를 두 줄로 깎은 가공이 두 스텝이 됐습니다(Job 1 → 4행). 이제 Job 1 은 오픈 슬롯 두 개 = 2행입니다. 예전 판에서 올리면 [업그레이드](#3-업그레이드-예전-판에서-올리기) 3번으로 기존 워킹스텝을 다시 나눕니다.
