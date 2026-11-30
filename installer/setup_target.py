@@ -816,6 +816,16 @@ STALE_WORKINGSTEP_SQL = """
       AND (a.nc_file_content IS NOT NULL OR a.nc_raw_path IS NOT NULL)
 """
 RECOMPUTE_HINT = r"컨트롤러에서 [전체 중지] 뒤 tools\recompute_jobs.bat 를 실행하면 미리보기를 보고 반영할 수 있습니다"
+# 변환은 끝났는데 CNC 요약(machine_log 최대·평균)이 빈 Job: V3.3.0 전에 변환됐고 장비 로그가 없던 Job.
+# 서비스를 시작하면 수집기(tdms_visualizer.fill_missing_machine_stats)가 그 값만 TDMS 로 채운다.
+# 아직 변환 전인 Job 은 변환이 CNC 요약까지 적으므로 세지 않는다. machine_log 행이 없으면 칸이 모두 NULL 이다.
+EMPTY_CNC_SUMMARY_SQL = """
+    SELECT COUNT(*) FROM job j JOIN job_file_archive a ON a.job_id = j.job_id
+    LEFT JOIN machine_log m ON m.job_id = j.job_id
+    WHERE a.tdms_raw_path IS NOT NULL AND a.tdms_parquet_raw_path IS NOT NULL
+      AND m.max_spindle_load IS NULL AND m.max_spindle_rpm IS NULL
+      AND m.avg_spindle_rpm IS NULL AND m.max_feed_rate IS NULL
+"""
 
 
 def cmd_schema(app_dir):
@@ -929,6 +939,15 @@ def cmd_verify(app_dir):
                          f"(가공 형상 · 공정 · 절삭조건 · 공구로 나눔)으로 다시 나누려면 {RECOMPUTE_HINT}.")
     except Exception as e:          # noqa: BLE001
         notes.append(f"(예전 규칙 워킹스텝 수를 세지 못했습니다: {e})")
+    try:
+        with dbmod.engine.connect() as conn:
+            empty_stats = conn.execute(text(EMPTY_CNC_SUMMARY_SQL)).scalar() or 0
+        if empty_stats:
+            notes.append(f"[알림] CNC 요약(주축 부하 · 회전수 · 이송)이 빈 Job {empty_stats}건이 있습니다 (예전 판에서 "
+                         f"장비 로그 없이 들어온 Job). 서비스를 시작하면 수집기가 TDMS CNC 채널로 그 값만 채웁니다 "
+                         f"(가공 요약의 다른 값은 그대로).")
+    except Exception as e:          # noqa: BLE001
+        notes.append(f"(CNC 요약이 빈 Job 수를 세지 못했습니다: {e})")
 
     import vault_manager
     ok, message = vault_manager.ensure_vault_root()

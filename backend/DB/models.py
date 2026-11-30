@@ -368,7 +368,8 @@ class MachineLog(Base):
     alarm_count = Column(Integer, comment='알람 발생 횟수 (알 수 없으면 NULL)')
     critical_alarm_msg = Column(Text, comment='주요 알람 메시지 (존재 시)')
     # 위 최대·평균 값을 어디서 계산했는지. TDMS(CNC 채널, 약 27Hz 실행 사이클) 가 기준이고,
-    # TDMS 가 없는 Job 만 장비 로그(10Hz)로 계산한다 (LOG).
+    # TDMS 가 없는 Job 만 장비 로그(10Hz)로 계산한다 (LOG). 예전 판(V3.3.0 전)에서 로그 없이 들어와 비어 있으면
+    # 수집기가 TDMS 로 그 값만 채운다 (tdms_visualizer.fill_missing_machine_stats).
     stats_source = Column(String(10), comment='최대·평균 값 출처: TDMS / LOG')
     # 장비 로그에만 있는 장비 계산값(채터 수준·소리·절삭계수 추정 등) 요약. 열별 절삭 중 평균·최대·최소.
     # 형식은 parsers/log_parser.summarize_machine_indicators 참고.

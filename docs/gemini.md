@@ -413,7 +413,11 @@ DDL 은 `docs/tool_iso14649_schema.sql`, 데이터는 `docs/tool_iso14649.csv`(�
 #### `machine_log` — CNC 로그 요약 (Job과 1:1)
 
 `log_id` PK, `job_id` FK **UNIQUE**, `max_spindle_load`, `max_spindle_rpm`,
-`max_feed_rate`, `avg_spindle_rpm`, `alarm_count`, `critical_alarm_msg`
+`max_feed_rate`, `avg_spindle_rpm`, `alarm_count`, `critical_alarm_msg`, `stats_source`, `machine_indicators`
+
+최대·평균은 TDMS CNC 채널(실행 사이클)로 계산하고(`stats_source='TDMS'`), TDMS 가 없는 Job 만 장비 로그로
+계산합니다(`LOG`). 장비 로그는 선택 입력이며 장비 계산값(`machine_indicators`)을 남깁니다. 예전 판에서 로그 없이
+들어와 비어 있는 Job 은 변환 데몬이 그 값만 채웁니다([7.6](#76-변환-데몬-tdms_visualizerpy)).
 
 #### `surface_roughness` — 조도 측정 (Job과 1:N)
 
@@ -1019,6 +1023,11 @@ NC 정규화: 주석 제거 → 공백 제거 → 대문자 → 헤더/끝 표�
 - Parquet 경로가 없거나 파일이 유실됨
 - `machining_window` 가 없음
 - NC 없이 만든 구간인데 이제 NC 가 생김 (단 1회만 재판별 — 무한 루프 방지)
+
+**빈 CNC 요약 채우기** (`fill_missing_machine_stats`, V3.3.4) — 변환은 끝났는데 `machine_log` 최대·평균이
+하나도 없는 Job(V3.3.0 전 판이 변환하고 장비 로그가 없던 Job)을 매 바퀴 찾아, CNC 그룹만 읽어 실행 사이클로
+그 값만 채웁니다. 가공 요약·가공 구간·Parquet 은 그대로이고, 실행 사이클은 `recompute_job_summary` 와 같은
+`detect_job_window` 로 고릅니다. TDMS 원본이나 채널이 없는 Job 은 데몬을 켤 때마다 한 번만 시도합니다.
 
 **중복 변환 방지** — `job_conversion_lock()` 이 `data/processed_data/.job_{id}.converting` 을
 `O_CREAT|O_EXCL` 로 만들어 선점합니다. `run_system.py` 를 실수로 여러 번 띄워도

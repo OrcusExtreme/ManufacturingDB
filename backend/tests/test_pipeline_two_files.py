@@ -9,6 +9,7 @@
   * 중단된 가공: 완료 여부 False 와 그 근거
   * 다른 프로그램 이름의 NC: 불일치 표시, 가공 프로그램은 TDMS 기준
   * 장비 XML 이 나중에 들어와도 TDMS+NC 결과와 Workplan 이 바뀌지 않는다
+  * V3.3.0 전 판이 변환해 CNC 요약이 빈 Job: 수집기가 그 값만 TDMS 로 채운다 (가공 요약은 그대로, 한 번만 시도)
 
 실제 MySQL · 보관소 · data 폴더는 건드리지 않는다 (인메모리 SQLite, 임시 폴더).
 """
@@ -381,3 +382,63 @@ def test_machine_xml_arriving_later_only_fills_blanks(env):
         assert j.workplan.part.material_code == "AL6061"     # 비어 있던 소재도 채운다
     finally:
         db.close()
+
+
+def _as_an_old_version_left_it(env):
+    """V3.3.0 전 판이 변환한 모양으로 되돌린다: CNC 요약 행이 없고(장비 로그도 없음) 가공 요약은 장비 XML 값."""
+    db = env.Session()
+    try:
+        j = db.query(Job).one()
+        j.machine_log = None                     # delete-orphan: 행이 지워진다
+        j.summary_source, j.moving_distance = "XML", 999.9
+        db.commit()
+    finally:
+        db.close()
+
+
+def _fill_pass(env, tried):
+    db = env.Session()
+    try:
+        return tv.fill_missing_machine_stats(db, tried)
+    finally:
+        db.close()
+
+
+def test_collector_fills_an_empty_cnc_summary_left_by_an_old_version(env):
+    rows, _ = build_rows()
+    assert nc_parser.parse_nc(env.put_nc(), FOLDER)
+    assert tdms_parser.parse_tdms(env.put_tdms(rows), FOLDER)
+    env.daemon()
+    converted = summary(env)["stats"]
+    _as_an_old_version_left_it(env)
+    before = summary(env)
+    assert before["stats"] is None
+
+    tried = set()
+    assert _fill_pass(env, tried) == 1
+    assert _fill_pass(env, tried) == 0                       # 채운 뒤에는 대상이 아니다
+    after = summary(env)
+    assert after["stats"] == converted == ("TDMS", 3800.0, 12.0)    # 변환이 적는 값과 같다
+    rest = lambda s: {k: v for k, v in s.items() if k != "stats"}   # noqa: E731
+    assert rest(after) == rest(before)                       # 가공 요약 · 가공 구간 · 워킹스텝은 그대로
+    assert (after["summary_source"], after["moving_distance"]) == ("XML", 999.9)
+    assert env.daemon() == 0                                 # 다시 변환하지도 않는다
+
+
+def test_collector_tries_an_empty_cnc_summary_once_when_the_tdms_is_gone(env, monkeypatch):
+    rows, _ = build_rows()
+    assert nc_parser.parse_nc(env.put_nc(), FOLDER)
+    assert tdms_parser.parse_tdms(env.put_tdms(rows), FOLDER)
+    env.daemon()
+    _as_an_old_version_left_it(env)
+    os.remove(env.job_dir / "TDMS" / TDMS_NAME)              # 원본이 없어졌다 (Parquet 은 있어 다시 변환하지 않는다)
+    looked = []
+    find = tv.find_tdms_path
+    monkeypatch.setattr(tv, "find_tdms_path", lambda job: looked.append(job.job_id) or find(job))
+
+    tried = set()
+    assert _fill_pass(env, tried) == 0
+    assert _fill_pass(env, tried) == 0                       # 5초마다 TDMS 를 다시 찾지 않는다
+    assert len(looked) == 1 and tried == set(looked)
+    assert summary(env)["stats"] is None
+    assert _fill_pass(env, set()) == 0 and len(looked) == 2  # 수집기를 다시 시작하면 한 번 더 해 본다

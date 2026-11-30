@@ -14,6 +14,8 @@
 기존 값을 둔다. DAQ 를 다시 읽지 않으므로 수백 MB TDMS 한 건에 수 초면 끝난다.
 
 예전에 XML 로 적힌 Job(summary_source='XML')도 이 스크립트로 반영하면 'TDMS' 가 된다.
+CNC 요약만 빈 Job(V3.3.0 전에 변환, 장비 로그 없음)은 이 스크립트 없이도 수집기가 그 값만 TDMS 로 채운다
+(tdms_visualizer.fill_missing_machine_stats, 가공 요약은 그대로).
 """
 import argparse
 import json
@@ -32,9 +34,7 @@ from DB.database import SessionLocal  # noqa: E402
 from DB.models import Job, JobFileArchive  # noqa: E402
 from file_archive import archive_path  # noqa: E402
 from parsers.log_parser import alarm_summary, read_log_rows, summarize_machine_indicators  # noqa: E402
-from parsers.nc_parser import nc_program_name  # noqa: E402
-from tdms_alignment import (AlignedResult, describe_cycle, detect_machining_window,  # noqa: E402
-                            machining_program, open_tdms, parse_nc_blocks, read_cnc_frame)
+from tdms_alignment import AlignedResult, open_tdms, read_cnc_frame  # noqa: E402
 from vault_manager import PROJECT_ROOT, get_abs_raw_data_path  # noqa: E402
 
 JOB_FIELDS = ("start_time", "end_time", "cutting_seconds", "moving_distance", "cutting_moving_distance",
@@ -81,14 +81,9 @@ def recompute(db, job, cnc_frame=None, flush=True):
         with open_tdms(tdms_path) as tdms:
             cnc_frame = read_cnc_frame(tdms)
 
-    program = machining_program(cnc_frame)
-    nc_data, nc_file = tv.find_nc_source(job, db, prefer_name=program)
-    nc = None
-    if nc_data is not None:
-        nc = parse_nc_blocks(nc_data, name=program or nc_program_name(nc_data) or nc_file)
-    # 힌트는 지금 DB 의 시작·종료(예전 XML 값일 수 있다). 같은 프로그램이 여러 번 기록된 TDMS 에서 같은 실행을 고르게 한다.
-    window = detect_machining_window(cnc_frame, nc, job.start_time, job.end_time)
-    describe_cycle(cnc_frame, window)
+    # 실행 사이클은 수집기의 빈 CNC 요약 채우기와 같은 함수로 고른다. 힌트는 지금 DB 의 시작·종료(예전 XML 값일
+    # 수 있다) — 같은 프로그램이 여러 번 기록된 TDMS 에서 같은 실행을 고르게 한다.
+    window, nc_data = tv.detect_job_window(job, cnc_frame, db)
     tv.record_nc_program(window, nc_data)         # 변환 때와 같이 NC 의 프로그램 이름·불일치를 남긴다
 
     old_sync = (job.machining_window or {}).get("daq_sync") or {}

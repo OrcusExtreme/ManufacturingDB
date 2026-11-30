@@ -10,7 +10,7 @@
   <a href="https://www.sqlalchemy.org/"><img src="https://img.shields.io/badge/SQLAlchemy-2.0%2B-red.svg" alt="ORM" /></a>
   <a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-1.61%2B-FF4B4B.svg" alt="Frontend" /></a>
   <a href="https://www.iso.org/"><img src="https://img.shields.io/badge/Standard-ISO%2014649%20(STEP--NC)-green.svg" alt="Standard" /></a>
-  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.3-brightgreen.svg" alt="Release" /></a>
+  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.4-brightgreen.svg" alt="Release" /></a>
 </p>
 
 공작기계지능화실험실(Machine Tool Intelligence Lab)의 **통합 제조 데이터베이스 및 가공 데이터 분석 시스템**입니다.  
@@ -152,7 +152,7 @@ erDiagram
 | 도메인 | 테이블명 | 설명 |
 | :--- | :--- | :--- |
 | **마스터 & 공정 계획** | `part`, `workplan`, `tool`, `workingstep`, `cad_file_archive` | 부품 마스터, NC 공정 계획(부품·프로그램·NC해시 복합 유니크 제약), 공구 제원(ISO 14649 분류 및 치수, 매거진 장착/재고 관리), 단위 공정 순서 및 ISO 14649 근거(가공 형상·공정·전략·Feed/Spindle·축방향/반경 절입·패스별 경로), 3D 형상 파일 관리 |
-| **가공 실행 & 품질** | `job`, `job_tool_assignment`, `machine_log`, `surface_roughness`, `inspection`, `env_memo` | 가공 차수 이력(가공 시간, 거리, 에러), Job별 실제 사용 공구(T번호 → 공구 마스터, 지정 당시 제원 스냅샷 보존), CNC 1Hz 부하 통계, 다지점 표면조도 프로파일, 치수공차 판정(PASS/FAIL), 온습도(수기 입력 및 외기 자동 수집)·날씨(`weather`, `weather_source`, `weather_time`)·가공 환경 데이터 |
+| **가공 실행 & 품질** | `job`, `job_tool_assignment`, `machine_log`, `surface_roughness`, `inspection`, `env_memo` | 가공 차수 이력(가공 시간, 거리, 에러), Job별 실제 사용 공구(T번호 → 공구 마스터, 지정 당시 제원 스냅샷 보존), CNC 요약(주축 부하·회전수·이송, TDMS 기준), 다지점 표면조도 프로파일, 치수공차 판정(PASS/FAIL), 온습도(수기 입력 및 외기 자동 수집)·날씨(`weather`, `weather_source`, `weather_time`)·가공 환경 데이터 |
 | **아카이브 & 백업** | `workplan_file_archive`, `job_file_archive`, `surface_roughness_archive`, `log_file_archive` | 원본 디렉터리 경로(`*_raw_path`) 및 LONGBLOB 백업 데이터 |
 
 - 원본 파일 경로는 메타데이터 테이블(`job`, `workplan` 등)과 분리하여 아카이브 테이블(`*_archive`)에서 관리합니다.
@@ -233,7 +233,7 @@ ManufacturingDB/
 │       ├── test_weather_service.py   #   외기 온습도·날씨 자동 기록 단위 테스트
 │       ├── test_tdms_cycle.py        #   TDMS 실행 사이클·가공 프로그램·가공 요약 기록 규칙 테스트
 │       ├── test_nc_program_info.py   #   NC 프로그램명·절삭 경로 길이 테스트
-│       ├── test_machine_log_sources.py # CNC 요약 출처(TDMS/로그)·장비 계산값·기존 Job 재계산 테스트
+│       ├── test_machine_log_sources.py # CNC 요약 출처(TDMS/로그)·장비 계산값·기존 Job 재계산·빈 CNC 요약 채우기 테스트
 │       ├── test_part_material.py     #   부품 소재 입력·표기 통일·XML 비어 있을 때만 채움 테스트
 │       ├── test_two_file_inputs.py   #   TDMS 가공 프로그램 읽기·NC 비교·재판별 조건·시작 보정 규칙 테스트
 │       ├── test_pipeline_two_files.py # 합성 TDMS+NC 수집 흐름 전체 회귀 테스트 (도착 순서·중단·불일치·늦은 XML)
@@ -430,6 +430,7 @@ python installer\build_installer.py --test    # 로컬 테스트용 경량 빌�
    2. **Job 가공 요약 재계산** (V3.3.0 기준, `backend/recompute_job_summary.py`): TDMS+NC, 위치 점프를 뺀 총 이동거리.
 
    단계마다 미리보기를 보여 준 뒤 **Y** 를 누를 때만 반영하고, 바꾸기 전 값은 `backups\` 에 남깁니다. 설치 확인 단계가 이렇게 바꿀 Workplan·Job 수를 `install.log` 에 알립니다.
+4. 예전 판에서 장비 로그 없이 들어와 **CNC 요약(주축 부하 · 회전수 · 이송)이 빈 Job** 은 bat 없이도 서비스를 시작하면 수집기가 그 값만 TDMS 로 채웁니다 (V3.3.4, 가공 요약의 다른 값은 그대로). 설치 확인 단계가 그 수를 `install.log` 에 알립니다.
 
 ---
 
@@ -497,6 +498,7 @@ Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니�
 | 절삭 이동거리 | NC 절삭 경로 길이 (NC 블록 대조가 맞을 때), 아니면 TDMS 절삭 구간 실측 |
 | 총 이동거리 | 실행 사이클의 X·Y·Z 실제 이동 합. 한 기록 간격에 장비가 낼 수 없는 속도(1,500 mm/s 초과)로 바뀐 위치는 공구 길이 보정(G43/G49) 등의 표시 점프로 보고 뺌 — 뺀 횟수·합은 `machining_window.position_jumps`·`position_jump_mm` |
 | 완료 여부 | 끝 무렵 M02/M30 실행 확인, 또는 마지막 실행 블록 뒤 남은 동작 블록 3개 이하. 근거는 `machining_window.program_end_basis` |
+| CNC 요약 (`machine_log`) | 실행 사이클의 주축 부하 최대 · 회전수 최대/평균 · 이송 최대 (`stats_source='TDMS'`). TDMS 가 없는 Job 만 장비 로그(10Hz)로 계산(`LOG`). 예전 판에서 로그 없이 들어와 비어 있으면 수집기가 그 값만 채움. 알람은 TDMS · 지금 로그 모두 열이 없어 '모름' |
 
 장비 XML 과의 알려진 차이 (실측 2건, `compare_xml_tdms.py`):
 - **총 이동거리**: 위치 채널은 공구 길이 보정이 들어간 좌표라, G43/G49 를 실행하면 공구가 움직이지 않아도 위치 표시가 공구 길이만큼(실측 125~191mm) 한 기록 간격에 바뀝니다 (실측 점프 7번 모두 Z 만, 3,301~5,135 mm/s — 실제 이동은 가장 빨라야 380 mm/s). TDMS 계산은 이 점프를 빼고 장비 XML 은 이동으로 세므로, 비교표는 뺀 양을 더해 같은 정의로 비교합니다. 그러면 DB_Test2/1 은 0.02% 차이로 맞고, DB_Test/1 은 장비 XML 이 프로그램 종료 뒤 리셋 때의 점프(약 191mm)까지 세어 162mm(10.7%) 큽니다 (장비 XML 은 자기 로그(10Hz) 위치로 셈, 로그 직선합 1515.3mm 와 0.3% 차이).
@@ -528,6 +530,18 @@ Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니�
 ---
 
 ## 릴리즈 노트 (Release Notes)
+
+### [V3.3.4] - 2026-11-30
+장비 로그 없이 들어온 Job 의 **CNC 요약(주축 부하 · 회전수 · 이송)이 비어 있던 문제**를 고쳤습니다 (사이트 PC Job 5 · O1110). V3.3.0 부터 CNC 요약은 TDMS CNC 채널로 계산하지만, 그 전 판에서 변환된 Job 은 수집기가 다시 변환하지 않아 `tools\recompute_jobs.bat` 2단계를 돌리기 전까지 비어 있었습니다. 스키마 변경은 없습니다.
+
+- **빈 CNC 요약 자동 채우기**: 수집기(TDMS 변환 데몬)가 변환은 끝났는데 CNC 요약이 빈 Job 을 찾아 TDMS CNC 채널(실행 사이클)로 최대·평균만 채움 (`tdms_visualizer.fill_missing_machine_stats`, 출처 `stats_source='TDMS'`)
+  - 가공 요약(시작·종료·절삭시간·이동거리, `summary_source`) · 가공 구간 · Parquet 과 이미 있는 CNC 요약(장비 로그 기준 포함)은 그대로. 전부 새 기준으로 바꾸는 것은 지금처럼 bat 2단계
+  - 값은 bat 2단계 · 새 변환과 같은 규칙 (실행 사이클을 다시 고르는 부분을 `detect_job_window` 하나로 합침). 실측 O1110: 주축 부하 최대 201.0 %, 회전수 최대/평균 9,519 / 5,724 RPM, 이송 최대 12,728 mm/min
+  - TDMS 원본이나 채널이 없는 Job 은 수집기를 켤 때마다 한 번만 시도
+- **장비 로그는 지금처럼 선택 입력**: 올리면 장비 계산값(채터 수준 · 소리 · 절삭계수 추정)과 CNC 그래프에 쓰이고, 최대·평균은 TDMS 가 있으면 TDMS 기준. 같은 가공(O0911)에서 로그(10Hz) 192 % · 3,808 RPM · 12,728 mm/min, TDMS(약 27Hz) 194 % · 3,810 RPM · 12,728 mm/min (평균 회전수 3,553 / 3,659 RPM 차이는 로그에 프로그램 끝 뒤 약 2초가 더 들어 있어서이고, 같은 구간이면 0.4%)
+- **Job 워크스페이스 'CNC 요약' 카드**: DB 요약의 네 값 중 하나라도 있으면 DB 요약을 표시 (예전에는 주축 부하 하나만 보고 판단), 아직 계산 전이면 '수집기가 TDMS CNC 채널로 채웁니다' 안내
+- **설치 확인**: CNC 요약이 빈 Job 수를 `install.log` 에 알림
+- **테스트**: `test_machine_log_sources.py`(TDMS 값 · 가공 요약 유지 · bat 2단계와 같은 값 · 로그 기준 값 유지 · 설치 확인 수), `test_pipeline_two_files.py`(합성 TDMS 로 수집기 한 바퀴 — 예전 판 모양의 Job 채우기, 원본이 없을 때 한 번만 시도)
 
 ### [V3.3.3] - 2026-11-29
 이름 속 번호를 **번호 순서(자연 정렬)**로 보이도록 고쳤습니다. 조도 측정 위치가 `10R, 11R, 1R, 20R, 2R …` 처럼 글자 순서로 보이던 문제입니다 (사이트 PC Job 5 의 `20261124_1R … 32R`). 스키마 · 데이터 변경은 없습니다.

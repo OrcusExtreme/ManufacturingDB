@@ -211,6 +211,110 @@ def _cycle_rows(cnc_frame, window):
     return cnc_frame.iloc[window.row_start:window.row_end]
 
 
+# CNC 요약(machine_log)의 최대·평균 칸. 하나라도 있으면 채워진 것으로 본다.
+MACHINE_STAT_FIELDS = ("max_spindle_load", "max_spindle_rpm", "avg_spindle_rpm", "max_feed_rate")
+
+
+def missing_machine_stats(job):
+    """CNC 요약(machine_log 의 최대·평균)이 하나도 없는 Job 인지."""
+    m_log = job.machine_log
+    return m_log is None or all(getattr(m_log, field) is None for field in MACHINE_STAT_FIELDS)
+
+
+def detect_job_window(job, cnc_frame, db=None):
+    """이미 들어온 Job 의 실행 사이클을 다시 고른다. (가공 구간, NC 원본 bytes 또는 None)
+
+    recompute_job_summary(기존 Job 재계산)와 fill_machine_stats(빈 CNC 요약 채우기)가 같은 규칙을 쓴다.
+    힌트는 지금 DB 의 시작·종료(예전 XML 값일 수 있다) — 같은 프로그램이 여러 번 기록된 TDMS 에서 같은 실행을 고르게 한다.
+    """
+    program = machining_program(cnc_frame)
+    nc_data, nc_file = find_nc_source(job, db, prefer_name=program)
+    nc = None
+    if nc_data is not None:
+        nc = parse_nc_blocks(nc_data, name=program or nc_program_name(nc_data) or nc_file)
+    window = detect_machining_window(cnc_frame, nc, job.start_time, job.end_time)
+    describe_cycle(cnc_frame, window)
+    return window, nc_data
+
+
+def fill_machine_stats(job, db=None, cnc_frame=None):
+    """CNC 요약(machine_log 최대·평균)이 빈 Job 을 TDMS CNC 채널로 채운다. 채운 값 dict, 못 채우면 빈 dict.
+
+    대상은 V3.3.0 전에 변환된 Job 이다. 그때 변환은 CNC 요약을 적지 않아서, 장비 로그를 올리지 않았으면
+    비어 있다. 수집기는 이미 변환한 Job 을 다시 변환하지 않으므로(_needs_processing) 여기서 따로 채운다.
+    값은 변환 · recompute_job_summary 와 같다 (다시 고른 실행 사이클의 CNC 행, _tdms_machine_stats).
+
+    그 밖은 그대로 둔다: 가공 요약(시작·종료·절삭시간·이동거리, summary_source), 가공 구간, Parquet, 이미 있는
+    CNC 요약(장비 로그 기준 포함). 전부 새 기준으로 바꾸는 것은 tools/recompute_jobs.bat 2단계다.
+    TDMS 는 CNC 그룹만 읽는다 (수백 MB 한 건에 수 초). cnc_frame 을 넘기면 TDMS 를 읽지 않는다 (시험용).
+    """
+    if not missing_machine_stats(job):
+        return {}
+    if cnc_frame is None:
+        tdms_path = find_tdms_path(job)
+        if not tdms_path or not os.path.exists(tdms_path):
+            print(f"  - [경고] TDMS 원본을 찾지 못해 CNC 요약을 채우지 못했습니다: "
+                  f"{archive_path(job, 'tdms_raw_path')}")
+            return {}
+        with open_tdms(tdms_path) as tdms:
+            cnc_frame = read_cnc_frame(tdms)
+    if cnc_frame is None or cnc_frame.empty:
+        print("  - [알림] TDMS 에 CNC 그룹이 없어 CNC 요약을 채우지 못했습니다.")
+        return {}
+
+    window, _ = detect_job_window(job, cnc_frame, db)
+    rows = _cycle_rows(cnc_frame, window)
+    stats = _tdms_machine_stats(rows) if rows is not None and len(rows) > 1 else {}
+    if not stats:
+        print("  - [알림] 실행 사이클에 주축 부하·회전수·이송 값이 없어 CNC 요약을 채우지 못했습니다.")
+        return {}
+    m_log = job.machine_log
+    if m_log is None:
+        m_log = MachineLog()
+        job.machine_log = m_log
+    for key, value in stats.items():
+        setattr(m_log, key, value)
+    m_log.stats_source = "TDMS"
+    print(f"  - CNC 요약을 TDMS 로 채웠습니다: 주축 부하 최대 {stats.get('max_spindle_load')} % · "
+          f"회전수 최대/평균 {stats.get('max_spindle_rpm')} / {stats.get('avg_spindle_rpm')} RPM · "
+          f"이송 최대 {stats.get('max_feed_rate')} mm/min (가공 요약은 그대로)")
+    return stats
+
+
+def fill_missing_machine_stats(db, tried):
+    """수집기 한 바퀴: 변환은 끝났는데 CNC 요약이 빈 Job 을 TDMS 로 채운다 (fill_machine_stats). 채운 Job 수.
+
+    아직 변환 전이거나 다시 변환할 Job 은 건너뛴다 — 변환이 CNC 요약까지 적는다.
+    tried: 이 프로세스에서 이미 해 본 job_id. TDMS 원본이나 채널이 없는 Job 을 5초마다 다시 읽지 않는다
+    (수집기를 다시 시작하면 한 번 더 해 본다).
+    """
+    stats_empty = [getattr(MachineLog, field).is_(None) for field in MACHINE_STAT_FIELDS]
+    jobs = (db.query(Job)
+            .join(JobFileArchive, JobFileArchive.job_id == Job.job_id)
+            .outerjoin(MachineLog, MachineLog.job_id == Job.job_id)       # 행이 없으면 칸이 모두 NULL
+            .filter(JobFileArchive.tdms_raw_path.isnot(None),
+                    JobFileArchive.tdms_parquet_raw_path.isnot(None), *stats_empty)
+            .order_by(Job.job_id)
+            .all())
+    filled = 0
+    for job in jobs:
+        if job.job_id in tried or _needs_processing(job):
+            continue
+        with job_conversion_lock(job.job_id) as acquired:
+            if not acquired:
+                continue                   # 다른 수집기가 이 Job 을 변환 중이다. 다음 바퀴에 다시 본다
+            tried.add(job.job_id)
+            print(f"\n[TDMS Visualizer] Job {job.job_id}: CNC 요약이 비어 있어 TDMS CNC 채널로 채웁니다.")
+            try:
+                if fill_machine_stats(job, db):
+                    db.commit()
+                    filled += 1
+            except Exception as e:     # noqa: BLE001 — 한 Job 이 실패해도 다른 Job 은 채운다
+                db.rollback()
+                print(f"  - [오류] CNC 요약을 채우지 못했습니다: {e}")
+    return filled
+
+
 def _adopt_tdms_program(job, program, db):
     """Workplan 의 프로그램 코드를 TDMS 의 가공 프로그램(CNC-ProgramName)으로 맞춘다.
 
@@ -457,6 +561,7 @@ def run_visualizer_batch():
     print("========================================")
 
     retry_after = {}   # job_id -> (다음 시도 시각, 다음 대기 시간)
+    stats_tried = set()   # CNC 요약 채우기를 해 본 job_id (fill_missing_machine_stats)
 
     while True:
         db = SessionLocal()
@@ -518,6 +623,9 @@ def run_visualizer_batch():
 
                     db.commit()
                     print(f"  - DB, Vault 및 raw_data 동기화 완료 (Job ID: {job.job_id})")
+
+            # V3.3.0 전에 변환돼 CNC 요약이 빈 Job (장비 로그 없이 들어온 Job): 그 값만 TDMS 로 채운다
+            fill_missing_machine_stats(db, stats_tried)
         except Exception as e:
             import traceback
             print(f"배치 실행 중 오류 발생: {e}")

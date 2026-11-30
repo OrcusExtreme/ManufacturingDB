@@ -165,6 +165,8 @@ def _fmt(value, fallback="-"):
 
 
 _STATS_SOURCE_TEXT = {"TDMS": "TDMS CNC 채널 (실행 사이클, 약 27Hz)", "LOG": "장비 로그 (10Hz)"}
+# DB 의 CNC 요약(machine_log) 최대·평균 칸. 하나라도 있으면 DB 요약을 보인다.
+_DB_STAT_COLUMNS = ("max_spindle_load", "max_spindle_rpm", "avg_spindle_rpm", "max_feed_rate")
 
 
 def _as_json(raw):
@@ -506,7 +508,9 @@ def _render_analysis_tab(target_job_id, job_info, sr_df):
         with st.container(border=True):
             _card_header(":material/summarize:", "CNC 요약")
             alarm_count = job_info['alarm_count']
-            if pd.notnull(job_info.get('max_spindle_load')):
+            # 주축 부하만 보지 않는다 — TDMS 에 부하 채널이 없으면 회전수·이송만 있을 수 있다
+            has_db_stats = any(pd.notnull(job_info.get(column)) for column in _DB_STAT_COLUMNS)
+            if has_db_stats:
                 # DB 의 요약 (TDMS 실행 사이클 기준, TDMS 가 없으면 장비 로그 기준)
                 rpm_max, rpm_avg = _num_text(job_info.get('max_spindle_rpm')), _num_text(job_info.get('avg_spindle_rpm'))
                 items = [
@@ -531,8 +535,10 @@ def _render_analysis_tab(target_job_id, job_info, sr_df):
 
             if log_error:
                 st.error(f"로그 분석 오류: {log_error}")
-            elif log_data is None and pd.isnull(job_info.get('max_spindle_load')):
-                _empty_note("연결된 로그·TDMS 요약 없음")
+            elif log_data is None and not has_db_stats:
+                # TDMS 가 있으면 수집기가 채운다 (변환 때, 또는 예전 판에서 변환된 Job 은 빈 CNC 요약 채우기)
+                _empty_note("CNC 요약 계산 전 · 수집기가 TDMS CNC 채널로 채웁니다"
+                            if pd.notnull(job_info.get('tdms_raw_path')) else "연결된 로그·TDMS 요약 없음")
 
         with st.container(border=True, height="stretch"):
             _card_header(":material/thermostat:", "작업 환경 및 메모")
