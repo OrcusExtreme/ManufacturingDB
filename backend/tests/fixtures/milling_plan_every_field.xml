@@ -1,0 +1,259 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  시험용 공정계획: docs/schemas/iso14649_milling_plan_v1.xsd 의 태그와 속성을 모두 한 번 이상 쓴다.
+  값에는 뜻이 없다 (실제 가공을 적은 예제는 docs/schemas/examples/milling_plan_O0911_sample.xml).
+  XSD 에 태그를 더하면 여기에도 더해야 test_iso14649_plan_schema.py 가 통과한다.
+-->
+<step_nc_plan schema_version="1.0" standard="ISO-14649-11" process_type="milling" side="TOP" generated_from="NC">
+  <workpiece type="workpiece">
+    <its_id>WP1</its_id>
+    <project_code>PROJECT</project_code>
+    <part_name>PART</part_name>
+    <coordinate_mode>cartesian</coordinate_mode>
+    <its_boundary_geometry type="block">
+      <stock_origin>corner</stock_origin>
+      <x>121</x>
+      <y>101</y>
+      <z>28</z>
+    </its_boundary_geometry>
+    <its_material type="material">
+      <standard_identifier>KS_D6701</standard_identifier>
+      <material_identifier>AL6061</material_identifier>
+      <density>2700</density>
+    </its_material>
+    <global_tolerance>0.01</global_tolerance>
+  </workpiece>
+
+  <features>
+    <slot type="slot">
+      <its_id>F1</its_id>
+      <feature_no>1</feature_no>
+      <feature_placement type="axis2_placement_3d">
+        <location type="cartesian_point"><x>20</x><y>0</y><z>0</z></location>
+        <axis type="direction"><x>0</x><y>0</y><z>1</z></axis>
+        <ref_direction type="direction"><x>1</x><y>0</y><z>0</z></ref_direction>
+      </feature_placement>
+      <width>20</width>
+      <length>101</length>
+      <depth>2</depth>
+      <ends>open wall</ends>
+      <floor_z>-2</floor_z>
+      <x_range min="20" max="40"/>
+      <y_range min="0" max="101"/>
+      <area>2020</area>
+      <axis_deg>90</axis_deg>
+      <walls left="wall" right="wall" start="open" end="open"/>
+      <basis>T06</basis>
+    </slot>
+    <step type="step">
+      <its_id>F2</its_id>
+      <feature_no>2</feature_no>
+      <feature_placement>
+        <location><x>0</x><y>0</y><z>0</z></location>
+      </feature_placement>
+      <width>20</width>
+      <length>101</length>
+      <depth>2</depth>
+      <floor_z>-2</floor_z>
+      <x_range min="0" max="20"/>
+      <y_range min="0" max="101"/>
+      <area>2020</area>
+      <axis_deg>90</axis_deg>
+      <walls left="open" right="wall" start="open" end="open"/>
+      <basis>T06</basis>
+    </step>
+    <planar_face type="planar_face">
+      <its_id>F3</its_id>
+      <width>101</width>
+      <length>121</length>
+      <depth>1</depth>
+    </planar_face>
+    <closed_pocket type="closed_pocket">
+      <its_id>F4</its_id>
+      <width>20</width>
+      <length>30</length>
+      <depth>2</depth>
+    </closed_pocket>
+    <open_pocket type="open_pocket">
+      <its_id>F5</its_id>
+      <width>20</width>
+      <length>30</length>
+      <depth>2</depth>
+    </open_pocket>
+    <round_hole type="round_hole">
+      <its_id>F6</its_id>
+      <feature_no>6</feature_no>
+      <feature_placement>
+        <location><x>10</x><y>10</y><z>0</z></location>
+      </feature_placement>
+      <diameter>6.8</diameter>
+      <depth>8</depth>
+      <hole_count>2</hole_count>
+      <positions>
+        <position x="10" y="10"/>
+        <position x="20" y="10"/>
+      </positions>
+      <bottom>blind</bottom>
+      <floor_z>-8</floor_z>
+      <x_range min="6.6" max="23.4"/>
+      <y_range min="6.6" max="13.4"/>
+      <area>72.6</area>
+      <walls left="wall" right="wall" start="wall" end="wall"/>
+      <basis>T07</basis>
+    </round_hole>
+    <unclassified_feature type="unclassified_feature">
+      <its_id>F7</its_id>
+      <feature_no>7</feature_no>
+      <feature_placement>
+        <location><x>0</x><y>0</y><z>0</z></location>
+      </feature_placement>
+      <width>10</width>
+      <length>20</length>
+      <depth>1</depth>
+      <diameter>5</diameter>
+      <floor_z>-1</floor_z>
+      <x_range min="0" max="10"/>
+      <y_range min="0" max="20"/>
+      <area>200</area>
+      <axis_deg>0</axis_deg>
+      <walls left="wall" right="wall" start="wall" end="wall"/>
+      <basis>T06</basis>
+    </unclassified_feature>
+  </features>
+
+  <operations>
+    <plane_rough_milling type="plane_rough_milling">
+      <its_id>OP1</its_id>
+      <retract_plane>5</retract_plane>
+      <tool_reference type="milling_tool_reference">
+        <its_id>TOOL1</its_id>
+        <tool_num>6</tool_num>
+        <offset_num>6</offset_num>
+        <endmill schema_version="1.0" domain="MILLING"/>
+      </tool_reference>
+      <technology type="milling_technology">
+        <spindle_speed type="const_spindle_speed">
+          <rot_speed>3800</rot_speed>
+        </spindle_speed>
+        <feed_rate>710</feed_rate>
+        <feedrate_reference>tcp</feedrate_reference>
+      </technology>
+      <machine_functions type="milling_machine_function">
+        <coolant>true</coolant>
+        <through_spindle_coolant>false</through_spindle_coolant>
+      </machine_functions>
+      <its_machining_strategy type="bidirectional">
+        <axial_cutting_depth>2</axial_cutting_depth>
+        <radial_cutting_depth>12</radial_cutting_depth>
+        <overlap>0.33</overlap>
+      </its_machining_strategy>
+      <allowance_side>0.2</allowance_side>
+      <allowance_bottom>0.1</allowance_bottom>
+    </plane_rough_milling>
+    <plane_finish_milling type="plane_finish_milling"><its_id>OP2</its_id><tool_reference/></plane_finish_milling>
+    <side_rough_milling type="side_rough_milling"><its_id>OP3</its_id><tool_reference/></side_rough_milling>
+    <side_finish_milling type="side_finish_milling"><its_id>OP4</its_id><tool_reference/></side_finish_milling>
+    <bottom_and_side_rough_milling type="bottom_and_side_rough_milling"><its_id>OP5</its_id><tool_reference/></bottom_and_side_rough_milling>
+    <bottom_and_side_finish_milling type="bottom_and_side_finish_milling"><its_id>OP6</its_id><tool_reference/></bottom_and_side_finish_milling>
+    <drilling type="drilling"><its_id>OP7</its_id><tool_reference/></drilling>
+    <center_drilling type="center_drilling"><its_id>OP8</its_id><tool_reference/></center_drilling>
+    <counter_sinking type="counter_sinking"><its_id>OP9</its_id><tool_reference/></counter_sinking>
+    <multistep_drilling type="multistep_drilling"><its_id>OP10</its_id><tool_reference/></multistep_drilling>
+    <boring type="boring"><its_id>OP11</its_id><tool_reference/></boring>
+    <reaming type="reaming"><its_id>OP12</its_id><tool_reference/></reaming>
+    <back_boring type="back_boring"><its_id>OP13</its_id><tool_reference/></back_boring>
+    <tapping type="tapping"><its_id>OP14</its_id><tool_reference/></tapping>
+    <thread_drilling type="thread_drilling"><its_id>OP15</its_id><tool_reference/></thread_drilling>
+    <unclassified_operation type="unclassified_operation">
+      <its_id>OP16</its_id>
+      <operation_label>PROBE</operation_label>
+      <retract_plane>5</retract_plane>
+      <tool_reference/>
+      <technology/>
+      <machine_functions/>
+      <its_machining_strategy/>
+      <allowance_side>0</allowance_side>
+      <allowance_bottom>0</allowance_bottom>
+    </unclassified_operation>
+  </operations>
+
+  <work_plans>
+    <work_plan type="work_plan">
+      <its_id>PLAN1</its_id>
+      <program_code>O0001</program_code>
+      <plan_name>SETUP_TOP</plan_name>
+      <plan_type>MAIN</plan_type>
+      <setup_number>1</setup_number>
+      <version>v1.0</version>
+      <workingsteps>
+        <working_step type="working_step">
+          <its_id>WS1</its_id>
+          <order>1</order>
+          <step_name>STEP</step_name>
+          <feature_refs>
+            <str>F1</str>
+            <str>F2</str>
+          </feature_refs>
+          <operation_ref>OP1</operation_ref>
+          <setup type="setup_spec">
+            <name>SETUP_TOP</name>
+            <work_offset>G54</work_offset>
+            <safe_z>5</safe_z>
+            <approach_dir>+Z</approach_dir>
+            <setup_number>1</setup_number>
+            <clamp_note>바이스</clamp_note>
+            <coordinate_mode>cartesian</coordinate_mode>
+            <stock_origin>corner</stock_origin>
+          </setup>
+          <note>메모</note>
+          <nc_reference line_start="11" line_end="14"/>
+          <pass_count>1</pass_count>
+          <start_position type="cartesian_point"><x>26</x><y>-15</y><z>-2</z></start_position>
+          <end_position type="cartesian_point"><x>26</x><y>115</y><z>-2</z></end_position>
+          <cutting_distance>130</cutting_distance>
+          <removed_volume>2424</removed_volume>
+          <its_toolpath type="toolpath_list">
+            <its_list>
+              <toolpath type="toolpath">
+                <its_id>PASS1</its_id>
+                <nc_reference line_start="11" line_end="14"/>
+                <start_position type="cartesian_point"><x>26</x><y>-15</y><z>-2</z></start_position>
+                <end_position type="cartesian_point"><x>26</x><y>115</y><z>-2</z></end_position>
+                <z>-2</z>
+                <stage>rough</stage>
+                <ap>2</ap>
+                <ae>12</ae>
+                <length>130</length>
+                <volume>2424</volume>
+                <moves>
+                  <rapid_move type="rapid_move">
+                    <end_point type="cartesian_point"><x>26</x><y>-15</y><z>5</z></end_point>
+                    <its_type>non_contact</its_type>
+                  </rapid_move>
+                  <linear_move type="linear_move">
+                    <end_point type="cartesian_point"><x>26</x><y>115</y><z>-2</z></end_point>
+                    <its_type>contact</its_type>
+                    <feed_rate>710</feed_rate>
+                  </linear_move>
+                  <circular_move type="circular_move">
+                    <end_point type="cartesian_point"><x>36</x><y>115</y><z>-2</z></end_point>
+                    <its_type>contact</its_type>
+                    <feed_rate>710</feed_rate>
+                    <center type="cartesian_point"><x>31</x><y>115</y><z>-2</z></center>
+                    <rotation>cw</rotation>
+                  </circular_move>
+                  <circular_move>
+                    <end_point><x>26</x><y>115</y><z>-2</z></end_point>
+                    <its_type>contact</its_type>
+                    <radius>5</radius>
+                    <rotation>ccw</rotation>
+                  </circular_move>
+                </moves>
+              </toolpath>
+            </its_list>
+          </its_toolpath>
+        </working_step>
+      </workingsteps>
+    </work_plan>
+  </work_plans>
+</step_nc_plan>

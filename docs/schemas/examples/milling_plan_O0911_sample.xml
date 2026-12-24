@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  밀링 공정계획 예제 (docs/schemas/iso14649_milling_plan_v1.xsd)
+
+  실제 가공 O0911(부품 DB_Test, 121 x 101 x 28 소재에 폭 20 · 깊이 2 슬롯 두 개, T06 Ø12)을 공정계획으로 적은 것이다.
+  좌표 · 회전수 · 이송 · 절입 · NC 줄 번호 · 제거 체적은 실제 NC 와 같다. 재질 규격 · 밀도 · 전역 공차 · 클램프 메모는
+  적는 방법을 보이려는 예시 값이다.
+-->
+<step_nc_plan schema_version="1.0" standard="ISO-14649-11" process_type="milling" side="TOP">
+  <workpiece type="workpiece">
+    <its_id>WP_DB_TEST_01</its_id>
+    <project_code>Alchemist</project_code>
+    <part_name>DB_Test</part_name>
+    <coordinate_mode>cartesian</coordinate_mode>
+    <its_boundary_geometry type="block">
+      <stock_origin>corner</stock_origin>
+      <x>121.0</x>
+      <y>101.0</y>
+      <z>28.0</z>
+    </its_boundary_geometry>
+    <its_material type="material">
+      <standard_identifier>KS_D6701</standard_identifier>
+      <material_identifier>AL6061</material_identifier>
+      <density>2700.0</density>
+    </its_material>
+    <global_tolerance>0.01</global_tolerance>
+  </workpiece>
+
+  <features>
+    <slot type="slot">
+      <its_id>F_slot_1</its_id>
+      <feature_no>1</feature_no>
+      <feature_placement type="axis2_placement_3d">
+        <location type="cartesian_point"><x>20.0</x><y>0.0</y><z>0.0</z></location>
+        <axis type="direction"><x>0.0</x><y>0.0</y><z>1.0</z></axis>
+        <ref_direction type="direction"><x>1.0</x><y>0.0</y><z>0.0</z></ref_direction>
+      </feature_placement>
+      <width>20.0</width>
+      <length>101.0</length>
+      <depth>2.0</depth>
+      <ends>through</ends>
+      <floor_z>-2.0</floor_z>
+      <x_range min="20.0" max="40.0"/>
+      <y_range min="0.0" max="101.0"/>
+    </slot>
+    <slot type="slot">
+      <its_id>F_slot_2</its_id>
+      <feature_no>2</feature_no>
+      <feature_placement type="axis2_placement_3d">
+        <location type="cartesian_point"><x>81.0</x><y>0.0</y><z>0.0</z></location>
+        <axis type="direction"><x>0.0</x><y>0.0</y><z>1.0</z></axis>
+        <ref_direction type="direction"><x>1.0</x><y>0.0</y><z>0.0</z></ref_direction>
+      </feature_placement>
+      <width>20.0</width>
+      <length>101.0</length>
+      <depth>2.0</depth>
+      <ends>through</ends>
+      <floor_z>-2.0</floor_z>
+      <x_range min="81.0" max="101.0"/>
+      <y_range min="0.0" max="101.0"/>
+    </slot>
+  </features>
+
+  <operations>
+    <bottom_and_side_rough_milling type="bottom_and_side_rough_milling">
+      <its_id>OP01_SLOT1_ROUGH</its_id>
+      <retract_plane>5.0</retract_plane>
+      <!-- 매거진 번호 · 오프셋은 tool_reference 에, 제원은 공구 카탈로그와 같은 공구 태그에 적는다 -->
+      <tool_reference type="milling_tool_reference">
+        <its_id>T06_ENDMILL_D12</its_id>
+        <tool_num>6</tool_num>
+        <offset_num>6</offset_num>
+        <endmill schema_version="1.0" domain="MILLING">
+          <identification>
+            <tool_code>T06</tool_code>
+            <manufacturer>WIDIN</manufacturer>
+            <hand_of_cut>RIGHT</hand_of_cut>
+          </identification>
+          <geometry unit="mm" angle_unit="deg">
+            <cutter_diameter>12</cutter_diameter>
+            <shank_diameter>12</shank_diameter>
+            <corner_radius>0</corner_radius>
+            <helix_angle>45</helix_angle>
+            <number_of_teeth>3</number_of_teeth>
+          </geometry>
+          <technology>
+            <tool_material>CARBIDE</tool_material>
+            <coating_type>DLC</coating_type>
+          </technology>
+        </endmill>
+      </tool_reference>
+      <technology type="milling_technology">
+        <spindle_speed type="const_spindle_speed">
+          <rot_speed>3800.0</rot_speed>
+        </spindle_speed>
+        <feed_rate>710.0</feed_rate>
+        <feedrate_reference>tcp</feedrate_reference>
+      </technology>
+      <machine_functions type="milling_machine_function">
+        <coolant>true</coolant>
+        <through_spindle_coolant>false</through_spindle_coolant>
+      </machine_functions>
+      <its_machining_strategy type="bidirectional">
+        <axial_cutting_depth>2.0</axial_cutting_depth>
+        <radial_cutting_depth>12.0</radial_cutting_depth>
+        <overlap>0.33</overlap>
+      </its_machining_strategy>
+      <allowance_side>0.0</allowance_side>
+      <allowance_bottom>0.0</allowance_bottom>
+    </bottom_and_side_rough_milling>
+    <bottom_and_side_rough_milling type="bottom_and_side_rough_milling">
+      <its_id>OP02_SLOT2_ROUGH</its_id>
+      <retract_plane>5.0</retract_plane>
+      <!-- 공구 요소는 빼도 된다. 번호만 적으면 제원은 공구 마스터에서 온다 -->
+      <tool_reference type="milling_tool_reference">
+        <tool_num>6</tool_num>
+        <offset_num>6</offset_num>
+      </tool_reference>
+      <technology type="milling_technology">
+        <spindle_speed type="const_spindle_speed">
+          <rot_speed>3800.0</rot_speed>
+        </spindle_speed>
+        <feed_rate>710.0</feed_rate>
+        <feedrate_reference>tcp</feedrate_reference>
+      </technology>
+      <machine_functions type="milling_machine_function">
+        <coolant>true</coolant>
+        <through_spindle_coolant>false</through_spindle_coolant>
+      </machine_functions>
+      <its_machining_strategy type="bidirectional">
+        <axial_cutting_depth>2.0</axial_cutting_depth>
+        <radial_cutting_depth>12.0</radial_cutting_depth>
+        <overlap>0.33</overlap>
+      </its_machining_strategy>
+      <allowance_side>0.0</allowance_side>
+      <allowance_bottom>0.0</allowance_bottom>
+    </bottom_and_side_rough_milling>
+  </operations>
+
+  <work_plans>
+    <work_plan type="work_plan">
+      <its_id>WP_O0911_TOP</its_id>
+      <program_code>O0911</program_code>
+      <plan_name>SETUP_TOP</plan_name>
+      <plan_type>MAIN</plan_type>
+      <setup_number>1</setup_number>
+      <version>v1.0</version>
+      <workingsteps>
+        <working_step type="working_step">
+          <its_id>WS01</its_id>
+          <order>1</order>
+          <step_name>SLOT1 - F_slot_1</step_name>
+          <feature_refs><str>F_slot_1</str></feature_refs>
+          <operation_ref>OP01_SLOT1_ROUGH</operation_ref>
+          <setup type="setup_spec">
+            <name>SETUP_TOP</name>
+            <work_offset>G54</work_offset>
+            <safe_z>5.0</safe_z>
+            <approach_dir>+Z</approach_dir>
+            <setup_number>1</setup_number>
+            <clamp_note>바이스 클램프, 소재 윗면 Z=0</clamp_note>
+          </setup>
+          <note>Ø12 3날 엔드밀 왕복 2패스로 폭 20mm 슬롯 가공</note>
+          <nc_reference line_start="11" line_end="14"/>
+          <removed_volume>4040.0</removed_volume>
+          <its_toolpath type="toolpath_list">
+            <its_list>
+              <toolpath type="toolpath">
+                <its_id>slot1_pass_1</its_id>
+                <nc_reference line_start="11" line_end="12"/>
+                <stage>rough</stage>
+                <ap>2.0</ap>
+                <ae>12.0</ae>
+                <volume>2424.0</volume>
+                <moves>
+                  <rapid_move type="rapid_move">
+                    <end_point type="cartesian_point"><x>26.0</x><y>-15.0</y><z>5.0</z></end_point>
+                    <its_type>approach</its_type>
+                  </rapid_move>
+                  <!-- 소재 밖에서 내려가는 이동은 절삭이 아니라 approach 다 (절삭 거리에 넣지 않는다) -->
+                  <linear_move type="linear_move">
+                    <end_point type="cartesian_point"><x>26.0</x><y>-15.0</y><z>-2.0</z></end_point>
+                    <its_type>approach</its_type>
+                    <feed_rate>710.0</feed_rate>
+                  </linear_move>
+                  <linear_move type="linear_move">
+                    <end_point type="cartesian_point"><x>26.0</x><y>115.0</y><z>-2.0</z></end_point>
+                    <its_type>contact</its_type>
+                    <feed_rate>710.0</feed_rate>
+                  </linear_move>
+                </moves>
+              </toolpath>
+              <toolpath type="toolpath">
+                <its_id>slot1_pass_2</its_id>
+                <nc_reference line_start="14" line_end="14"/>
+                <stage>rough</stage>
+                <ap>2.0</ap>
+                <ae>8.0</ae>
+                <volume>1616.0</volume>
+                <moves>
+                  <rapid_move type="rapid_move">
+                    <end_point type="cartesian_point"><x>34.0</x><y>115.0</y><z>-2.0</z></end_point>
+                    <its_type>connect</its_type>
+                  </rapid_move>
+                  <linear_move type="linear_move">
+                    <end_point type="cartesian_point"><x>34.0</x><y>-15.0</y><z>-2.0</z></end_point>
+                    <its_type>contact</its_type>
+                    <feed_rate>710.0</feed_rate>
+                  </linear_move>
+                </moves>
+              </toolpath>
+            </its_list>
+          </its_toolpath>
+        </working_step>
+        <working_step type="working_step">
+          <its_id>WS02</its_id>
+          <order>2</order>
+          <step_name>SLOT2 - F_slot_2</step_name>
+          <feature_refs><str>F_slot_2</str></feature_refs>
+          <operation_ref>OP02_SLOT2_ROUGH</operation_ref>
+          <setup type="setup_spec">
+            <name>SETUP_TOP</name>
+            <work_offset>G54</work_offset>
+            <safe_z>5.0</safe_z>
+            <approach_dir>+Z</approach_dir>
+            <setup_number>1</setup_number>
+            <clamp_note>바이스 클램프, 소재 윗면 Z=0</clamp_note>
+          </setup>
+          <note>슬롯 1 과 같은 조건</note>
+          <nc_reference line_start="16" line_end="18"/>
+          <removed_volume>4040.0</removed_volume>
+          <its_toolpath type="toolpath_list">
+            <its_list>
+              <toolpath type="toolpath">
+                <its_id>slot2_pass_1</its_id>
+                <nc_reference line_start="16" line_end="16"/>
+                <stage>rough</stage>
+                <ap>2.0</ap>
+                <ae>12.0</ae>
+                <volume>2424.0</volume>
+                <moves>
+                  <rapid_move type="rapid_move">
+                    <end_point type="cartesian_point"><x>87.0</x><y>-15.0</y><z>-2.0</z></end_point>
+                    <its_type>connect</its_type>
+                  </rapid_move>
+                  <linear_move type="linear_move">
+                    <end_point type="cartesian_point"><x>87.0</x><y>115.0</y><z>-2.0</z></end_point>
+                    <its_type>contact</its_type>
+                    <feed_rate>710.0</feed_rate>
+                  </linear_move>
+                </moves>
+              </toolpath>
+              <toolpath type="toolpath">
+                <its_id>slot2_pass_2</its_id>
+                <nc_reference line_start="18" line_end="18"/>
+                <stage>rough</stage>
+                <ap>2.0</ap>
+                <ae>8.0</ae>
+                <volume>1616.0</volume>
+                <moves>
+                  <rapid_move type="rapid_move">
+                    <end_point type="cartesian_point"><x>95.0</x><y>115.0</y><z>-2.0</z></end_point>
+                    <its_type>connect</its_type>
+                  </rapid_move>
+                  <linear_move type="linear_move">
+                    <end_point type="cartesian_point"><x>95.0</x><y>-15.0</y><z>-2.0</z></end_point>
+                    <its_type>contact</its_type>
+                    <feed_rate>710.0</feed_rate>
+                  </linear_move>
+                  <rapid_move type="rapid_move">
+                    <end_point type="cartesian_point"><x>95.0</x><y>-15.0</y><z>5.0</z></end_point>
+                    <its_type>lift</its_type>
+                  </rapid_move>
+                </moves>
+              </toolpath>
+            </its_list>
+          </its_toolpath>
+        </working_step>
+      </workingsteps>
+    </work_plan>
+  </work_plans>
+</step_nc_plan>

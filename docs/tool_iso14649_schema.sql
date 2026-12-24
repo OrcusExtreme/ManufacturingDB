@@ -44,6 +44,14 @@ CREATE TABLE tool (
     stock_count             INT DEFAULT 0,                -- 현재 재고 수량
     gauge_length            DECIMAL(6,3),                 -- 홀더 장착 후 게이지 라인 길이 (세팅 시)
     memo                    TEXT,                         -- 비고
+
+    -- [7] ISO 14649 XML — CSV 에는 없는 칸이다 (backend/tool_inserter.py 의 TOOL_XML_COLUMNS).
+    --     이미 있는 DB 에는 backend/DB/schema_patch.py 가 AFTER 로 같은 자리에 붙이고 값을 채운다.
+    tool_domain             VARCHAR(20) DEFAULT 'UNKNOWN',  -- MILLING / TURNING / COMMON / UNKNOWN(정체 불명·인서트)
+    spec_xml                MEDIUMTEXT,                   -- 이 공구의 ISO 14649 XML (규격: docs/schemas/iso14649_tool_v1.xsd)
+    spec_xml_version        VARCHAR(20),                  -- spec_xml 스키마 버전 (예: 1.0)
+    spec_xml_sha256         VARCHAR(64),                  -- spec_xml 정규형의 SHA-256 (backend/xml_safe.py)
+
     created_at              DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at              DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 

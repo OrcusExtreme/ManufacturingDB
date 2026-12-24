@@ -8,7 +8,7 @@ CSV 를 고친 뒤나 마이그레이션 뒤에 다시 돌리면 된다.
     python backend/tests/verify_tool_csv.py
 
 검사 항목
-   1. CSV 열 = DDL 의 테이블 열 (tool_id · created_at · updated_at 제외)
+   1. CSV 열 = DDL 의 테이블 열 (tool_id · created_at · updated_at 과 CSV 에 없는 XML 칸 4개 제외)
    2. CSV 가 공구 입력기 검사(대시보드 업로드 · 수집기와 같은 코드)를 통과한다
    3. strict 모드에서 모든 행이 경고 없이 들어간다 (타입 · 길이 · DECIMAL 범위)
    4. 넣은 값이 그대로 돌아오고, 빈 칸은 DEFAULT 가 아니라 NULL 로 남는다
@@ -41,8 +41,8 @@ from sqlalchemy.schema import CreateTable
 from DB.database import engine
 from DB.models import Tool
 from tool_codes import canonical_tool_code, index_by_number, tool_code_number
-from tool_inserter import (ALLOWED_CLASSES, TOOL_COLUMNS, ToolMasterError, export_tool_master_csv,
-                           parse_tool_master)
+from tool_inserter import (ALLOWED_CLASSES, TOOL_COLUMNS, TOOL_XML_COLUMNS, ToolMasterError,
+                           export_tool_master_csv, parse_tool_master)
 
 SCHEMA_PATH = os.path.join(project_dir, "docs", "tool_iso14649_schema.sql")
 CSV_PATH = os.path.join(project_dir, "docs", "tool_iso14649.csv")
@@ -148,7 +148,7 @@ def main():
 
         print("\n[1] 열 구성")
         ddl_cols = [c[0] for c in columns_of(conn, DDL_TABLE)]
-        expected = [c for c in ddl_cols if c not in ("tool_id", "created_at", "updated_at")]
+        expected = [c for c in ddl_cols if c not in ("tool_id", "created_at", "updated_at", *TOOL_XML_COLUMNS)]
         check("CSV 열 = DDL 열 (순서 포함)", columns == expected == list(TOOL_COLUMNS),
               f"CSV에만 {sorted(set(columns) - set(expected))} / DDL에만 {sorted(set(expected) - set(columns))}")
 

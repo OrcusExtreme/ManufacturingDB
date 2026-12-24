@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<spade_drill schema_version="1.0" domain="MILLING">
+  <identification>
+    <!-- 미장착 재고면 tool_code 태그 삭제 -->
+    <tool_code></tool_code>
+    <manufacturer></manufacturer>
+    <model_code></model_code>
+    <hand_of_cut>RIGHT</hand_of_cut>
+  </identification>
+  <geometry unit="mm" angle_unit="deg">
+    <cutter_diameter></cutter_diameter>   <!-- 장착 시 필수 (mm) -->
+    <shank_diameter></shank_diameter>
+    <cutting_edge_length></cutting_edge_length>
+    <overall_length></overall_length>
+    <usable_length></usable_length>
+    <point_angle></point_angle>           <!-- 드릴 전용 (deg, 예: 118, 140) -->
+    <number_of_teeth></number_of_teeth>   <!-- 장착 시 필수 -->
+  </geometry>
+  <technology>
+    <tool_material></tool_material>
+    <coating_type></coating_type>
+    <coolant_through></coolant_through>   <!-- true / false -->
+  </technology>
+  <!-- 인서트를 적으려면 아래의 주석 시작 줄과 끝 줄을 지우고 값을 채운다 (XML 에만 있는 칸, CSV 로는 넣을 수 없다) -->
+  <!--
+  <cutting_components>
+    <cutting_component id="INS1">
+      <insert_code></insert_code>
+      <corner_radius></corner_radius>
+      <cutting_edge_length></cutting_edge_length>
+      <thickness></thickness>
+      <edges_per_insert></edges_per_insert>
+    </cutting_component>
+  </cutting_components>
+  -->
+  <shopfloor>
+    <stock_count></stock_count>
+    <gauge_length></gauge_length>
+    <memo></memo>
+  </shopfloor>
+</spade_drill>

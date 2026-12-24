@@ -5,7 +5,8 @@
 1. docs/tool_iso14649.csv 를 공구 입력기 검사로 확인한다 (틀리면 아무것도 바꾸지 않는다)
 2. 옛 tool 테이블과 가공 이력의 공구 연결을 backups/ 에 CSV 로 남긴다
 3. 옛 tool 테이블을 지우고 models.Tool(= docs/tool_iso14649_schema.sql) 로 새로 만든다
-   - workingstep → tool 외래키를 잠시 풀었다가 같은 이름 · ON DELETE SET NULL 로 다시 건다
+   - tool 을 가리키는 외래키(workingstep · job_tool_assignment)를 잠시 풀었다가 같은 이름 ·
+     ON DELETE SET NULL 로 다시 건다
 4. CSV 를 넣고 가공 이력의 공구 연결을 T번호로 다시 맺는다 (대시보드 업로드와 같은 코드)
 5. 보관소에 '공구 마스터.csv' 를 남긴다 (보관소에서 원본 복원 시 이 파일로 다시 채워진다)
 
@@ -49,7 +50,8 @@ import tool_inserter
 PROJECT_DIR = os.path.dirname(BACKEND_DIR)
 CSV_PATH = os.path.join(PROJECT_DIR, "docs", "tool_iso14649.csv")
 BACKUP_DIR = os.path.join(PROJECT_DIR, "backups")
-DEFAULT_FK_NAME = "workingstep_ibfk_2"
+# tool 을 가리키는 표 (models.py). 모두 tool_id 로 가리키고 ON DELETE SET NULL 이다
+LINKED_TABLES = ("workingstep", "job_tool_assignment")
 
 
 def _has_table(conn, table):
@@ -66,11 +68,10 @@ def _has_column(conn, table, column):
 
 
 def _tool_foreign_keys(conn):
-    """workingstep → tool 외래키의 (이름, ON DELETE 규칙) 목록."""
-    return [tuple(r) for r in conn.execute(text(
-        "SELECT CONSTRAINT_NAME, DELETE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS "
-        "WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'workingstep' "
-        "AND REFERENCED_TABLE_NAME = 'tool'"))]
+    """tool 을 가리키는 외래키 {표: 이름}. 하나라도 남아 있으면 MySQL 이 tool 을 지우지 못하게 한다."""
+    return {r[0]: r[1] for r in conn.execute(text(
+        "SELECT TABLE_NAME, CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS "
+        "WHERE CONSTRAINT_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'tool' ORDER BY TABLE_NAME"))}
 
 
 def _dump(conn, query, path):
@@ -111,12 +112,13 @@ def migrate(apply=False):
         exists = _has_table(conn, "tool")
         new_schema = exists and _has_column(conn, "tool", "iso14649_class")
         old_rows = conn.execute(text("SELECT COUNT(*) FROM tool")).scalar() if exists else 0
-        fks = _tool_foreign_keys(conn) if _has_table(conn, "workingstep") else []
+        linked = [table for table in LINKED_TABLES if _has_table(conn, table)]
+        fks = _tool_foreign_keys(conn)
         linked_now = conn.execute(text(
             "SELECT COUNT(*) FROM workingstep WHERE tool_id IS NOT NULL")).scalar() \
-            if _has_table(conn, "workingstep") else 0
+            if "workingstep" in linked else 0
     state = "새 구조" if new_schema else ("옛 구조" if exists else "없음")
-    print(f"  현재 tool 테이블: {state} ({old_rows}행) · 외래키 {fks or '없음'} · "
+    print(f"  현재 tool 테이블: {state} ({old_rows}행) · 외래키 {', '.join(fks.values()) or '없음'} · "
           f"공구가 연결된 가공 스텝 {linked_now}건")
 
     stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -133,27 +135,32 @@ def migrate(apply=False):
         print(f"  + backups/tool_before_iso14649_{stamp}.csv ({old_rows}행)")
         print(f"  + backups/workingstep_tool_links_{stamp}.csv")
 
-    fk_name = fks[0][0] if fks else DEFAULT_FK_NAME
+    fk_names = {table: fks.get(table, f"{table}_ibfk_2") for table in linked}
     print("\n[3/5] tool 테이블 다시 만들기")
     if new_schema:
         print("  이미 새 구조입니다")
     else:
         if exists:
-            print(f"  - 외래키 {fk_name} 풀기 → 가공 스텝의 tool_id 비우기 → 옛 tool 삭제")
+            print(f"  - 외래키 풀기({', '.join(fks.values()) or '없음'}) → {' · '.join(linked)} 의 tool_id 비우기 "
+                  f"→ 옛 tool 삭제")
         print("  + models.Tool 로 생성 (= docs/tool_iso14649_schema.sql)")
-        print(f"  + 외래키 {fk_name}: workingstep.tool_id → tool.tool_id ON DELETE SET NULL")
+        for table, name in fk_names.items():
+            print(f"  + 외래키 {name}: {table}.tool_id → tool.tool_id ON DELETE SET NULL")
         if apply:
             with engine.begin() as conn:
                 if exists:
-                    for name, _rule in fks:
-                        conn.execute(text(f"ALTER TABLE workingstep DROP FOREIGN KEY `{name}`"))
-                    conn.execute(text("UPDATE workingstep SET tool_id = NULL"))
+                    for table, name in fks.items():
+                        conn.execute(text(f"ALTER TABLE {table} DROP FOREIGN KEY `{name}`"))
+                    for table in linked:
+                        conn.execute(text(f"UPDATE {table} SET tool_id = NULL"))
                     conn.execute(text("DROP TABLE tool"))
                 Tool.__table__.create(bind=conn)
-                if _has_table(conn, "workingstep") and not _tool_foreign_keys(conn):
-                    conn.execute(text(
-                        f"ALTER TABLE workingstep ADD CONSTRAINT `{fk_name}` FOREIGN KEY (tool_id) "
-                        f"REFERENCES tool (tool_id) ON DELETE SET NULL"))
+                kept = _tool_foreign_keys(conn)
+                for table, name in fk_names.items():
+                    if table not in kept:
+                        conn.execute(text(
+                            f"ALTER TABLE {table} ADD CONSTRAINT `{name}` FOREIGN KEY (tool_id) "
+                            f"REFERENCES tool (tool_id) ON DELETE SET NULL"))
 
     print("\n[4/5] CSV 적재 · 가공 이력 공구 재연결")
     if apply:

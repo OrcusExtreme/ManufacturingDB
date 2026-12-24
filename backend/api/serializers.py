@@ -6,6 +6,10 @@ from natural_sort import natural_sorted
 
 # 보안상 외부 API 응답에서 무조건 제외해야 하는 컬럼명
 SENSITIVE_COLUMNS: Set[str] = {"password_hash", "token_hash"}
+# 원문이 커서 목록 · 일괄 조회에서 기본으로 빼는 XML 컬럼명
+XML_COLUMNS: Set[str] = {"spec_xml", "tool_spec_xml", "planned_tool_spec"}
+# models.py 에서 deferred() 로 선언한 바이너리 컬럼명
+DEFERRED_BINARY_COLUMNS: Set[str] = {"stepnc_xml_content"}
 
 def serialize_val(val: Any) -> Any:
     """기본 데이터 타입을 JSON 직렬화 가능한 형태로 변환합니다."""
@@ -22,15 +26,24 @@ def serialize_val(val: Any) -> Any:
 def model_to_dict(
     instance: Any,
     exclude_binary: bool = True,
-    exclude_columns: Optional[Set[str]] = None
+    exclude_columns: Optional[Set[str]] = None,
+    exclude_xml: bool = True
 ) -> Optional[Dict[str, Any]]:
-    """SQLAlchemy 모델 인스턴스를 딕셔너리로 변환합니다."""
+    """SQLAlchemy 모델 인스턴스를 딕셔너리로 변환합니다.
+
+    deferred() 컬럼은 값을 읽는 순간 그 행만을 위한 SELECT 가 따로 나갑니다. 읽고 나서 버리면 행 수만큼
+    조회가 늘어나므로, XML 원문과 deferred 바이너리는 값을 읽기 전에 이름으로 거릅니다.
+    """
     if instance is None:
         return None
     
     ex_cols = SENSITIVE_COLUMNS.copy()
     if exclude_columns:
         ex_cols.update(exclude_columns)
+    if exclude_xml:
+        ex_cols.update(XML_COLUMNS)
+    if exclude_binary:
+        ex_cols.update(DEFERRED_BINARY_COLUMNS)
 
     result = {}
     for col in instance.__table__.columns:

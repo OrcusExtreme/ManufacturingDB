@@ -1,0 +1,724 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ISO 14649-111 밀링 공구 카탈로그 XSD 1.0 (v1)
+
+  근거 문서: docs/iso14649_milling_xml_guideline.md 의 P1.3(직렬화 규약) · P1.4(클래스별 허용/금지 표 · DB 매핑).
+  검증기는 lxml(libxml2)이라 XSD 1.0 만 쓴다.
+
+  구성
+    1. 값 타입        tool 테이블의 열 하나에 타입 하나 (길이 · 자릿수 · 허용 값은 backend/tool_inserter.py 의 CSV 검사와 같다)
+    2. 묶음 타입      identification · geometry · technology · shopfloor 와 XML 전용 확장 영역
+    3. 공구 타입      CuttingToolBaseType 을 상속한다. 허용 태그가 같은 클래스끼리 한 타입을 쓴다
+    4. 클래스별 태그  태그 이름 = iso14649_class 를 소문자로 적은 것 (분류가 없는 재고는 cutting_component / unknown_tool)
+    5. 루트           <tool_catalog>
+
+  읽는 법
+    - 묶음 안 태그의 순서는 자유다 (xs:all). "This element is not expected" 는 순서가 틀렸다는 뜻이 아니라
+      그 공구 클래스에 없는 태그이거나 같은 태그를 두 번 적었다는 뜻이다.
+    - 값을 모르면 태그를 뺀다. 숫자 · 불리언 태그는 비워 둘 수 없고 "None" 도 오류다.
+    - 장착 공구(tool_code 있음)의 필수값(cutter_diameter · number_of_teeth)은 XSD 1.0 으로 표현할 수 없어
+      파이썬 검증(tool_xml.py)과 DB CHECK(chk_tool_mounted_complete)가 본다.
+    - 클래스별 태그는 단독 루트로도 유효하다 (tool.spec_xml 이 공구 하나짜리 XML 이라서). 파일의 루트가
+      tool_catalog 인지는 부르는 쪽이 확인한다.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" version="1.0">
+
+  <!-- ===================================================================== -->
+  <!-- 1. 값 타입                                                             -->
+  <!-- ===================================================================== -->
+
+  <!-- DECIMAL(p, s): 0 이상, 10^(p-s) 미만, 소수 s 자리까지. 끝자리 0 은 세지 않는다 (12.0000 = 12). -->
+  <xs:simpleType name="Decimal6_3">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxExclusive value="1000"/>
+      <xs:fractionDigits value="3"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Decimal6_2">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxExclusive value="10000"/>
+      <xs:fractionDigits value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Decimal5_3">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxExclusive value="100"/>
+      <xs:fractionDigits value="3"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Decimal5_2">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxExclusive value="1000"/>
+      <xs:fractionDigits value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Decimal4_2">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+      <xs:maxExclusive value="100"/>
+      <xs:fractionDigits value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="NonNegativeDecimal">
+    <xs:restriction base="xs:decimal">
+      <xs:minInclusive value="0"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="CountType">
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="0"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- 1.1 식별 -->
+  <xs:simpleType name="ToolCodeType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">매거진 포트 T번호 → tool.tool_code. T6 과 T06 을 모두 받고 적재할 때 T06 으로 맞춘다 (backend/tool_codes.py). 미장착 재고는 태그를 뺀다.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:pattern value="T0*[0-9]{1,2}"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ManufacturerType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">제조사명 → tool.manufacturer VARCHAR(50)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:maxLength value="50"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ModelCodeType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">제조사 카탈로그 형번 → tool.model_code VARCHAR(100)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:maxLength value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="HandOfCutType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">절삭 방향 → tool.hand_of_cut. 프로브 · 기준 공구는 NEUTRAL.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="RIGHT"/>
+      <xs:enumeration value="LEFT"/>
+      <xs:enumeration value="NEUTRAL"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- 1.2 치수 (길이 mm, 각도 deg) -->
+  <xs:simpleType name="CutterDiameterType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">직경 Dc (mm) → tool.cutter_diameter DECIMAL(6,3). 장착 공구 필수. 프로브는 스타일러스 볼 직경.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal6_3"/>
+  </xs:simpleType>
+  <xs:simpleType name="ShankDiameterType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">생크 직경 (mm) → tool.shank_diameter DECIMAL(6,3)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal6_3"/>
+  </xs:simpleType>
+  <xs:simpleType name="CuttingEdgeLengthType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">절삭날 길이 APMX (mm) → tool.cutting_edge_length DECIMAL(6,2)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal6_2"/>
+  </xs:simpleType>
+  <xs:simpleType name="OverallLengthType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">전체 길이 OAL (mm) → tool.overall_length DECIMAL(6,2)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal6_2"/>
+  </xs:simpleType>
+  <xs:simpleType name="UsableLengthType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">유효장 LU (mm) → tool.usable_length DECIMAL(6,2)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal6_2"/>
+  </xs:simpleType>
+  <xs:simpleType name="CornerRadiusType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">코너 R · 볼 반경 (mm) → tool.corner_radius DECIMAL(5,3). 생략하면 NULL (0 으로 채우지 않는다).</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal5_3"/>
+  </xs:simpleType>
+  <xs:simpleType name="PointAngleType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">드릴 선단각 (deg) → tool.point_angle DECIMAL(5,2)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal5_2"/>
+  </xs:simpleType>
+  <xs:simpleType name="ApproachAngleType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">진입각 KAPR (deg) → tool.approach_angle DECIMAL(5,2)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal5_2"/>
+  </xs:simpleType>
+  <xs:simpleType name="HelixAngleType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">비틀림각 (deg) → tool.helix_angle DECIMAL(4,2)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="Decimal4_2"/>
+  </xs:simpleType>
+  <xs:simpleType name="NumberOfTeethType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">날 수 Z → tool.number_of_teeth INT. 장착 절삭공구 필수. 프로브 · 기준 공구는 0.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="CountType"/>
+  </xs:simpleType>
+
+  <!-- 1.3 재질 -->
+  <xs:simpleType name="ToolMaterialType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">모재 재질 (CARBIDE, HSS …) → tool.tool_material VARCHAR(30)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:maxLength value="30"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="CoatingTypeType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">코팅 (TiAlN, DLC, UNCOATED …) → tool.coating_type VARCHAR(50)</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:maxLength value="50"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- ===================================================================== -->
+  <!-- 2. 묶음 타입                                                           -->
+  <!-- ===================================================================== -->
+
+  <xs:complexType name="IdentificationType">
+    <xs:all>
+      <xs:element name="tool_code" type="ToolCodeType" minOccurs="0"/>
+      <xs:element name="manufacturer" type="ManufacturerType" minOccurs="0"/>
+      <xs:element name="model_code" type="ModelCodeType" minOccurs="0"/>
+      <xs:element name="hand_of_cut" type="HandOfCutType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="UnclassifiedIdentificationType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">cutting_component · unknown_tool 용. 분류(iso14649_class)가 NULL 인 행은 DB CHECK 때문에 T번호를 가질 수 없어 tool_code 가 없다.</xs:documentation>
+    </xs:annotation>
+    <xs:all>
+      <xs:element name="manufacturer" type="ManufacturerType" minOccurs="0"/>
+      <xs:element name="model_code" type="ModelCodeType" minOccurs="0"/>
+      <xs:element name="hand_of_cut" type="HandOfCutType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+  <xs:complexType name="TechnologyType">
+    <xs:all>
+      <xs:element name="tool_material" type="ToolMaterialType" minOccurs="0"/>
+      <xs:element name="coating_type" type="CoatingTypeType" minOccurs="0"/>
+      <xs:element name="coolant_through" type="xs:boolean" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">내부 급유 → tool.coolant_through. 생략(NULL, 모름)과 false(급유 없음)는 다른 값이다.</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="NonCuttingTechnologyType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">프로브 · 기준 공구 용: 날이 없으므로 재질 · 코팅 태그가 없다.</xs:documentation>
+    </xs:annotation>
+    <xs:all>
+      <xs:element name="coolant_through" type="xs:boolean" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+
+  <xs:complexType name="ShopfloorType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">현장 관리 값. 공정계획 안의 공구에서는 보통 뺀다.</xs:documentation>
+    </xs:annotation>
+    <xs:all>
+      <xs:element name="stock_count" type="CountType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">재고 수량 → tool.stock_count INT</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="gauge_length" type="Decimal6_3" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">홀더 장착 후 게이지 라인 길이 (mm) → tool.gauge_length DECIMAL(6,3)</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="memo" type="xs:string" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">비고 → tool.memo TEXT. 앞뒤 공백은 의미가 없고 가운데 공백 · 줄바꿈은 유지된다.</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:all>
+  </xs:complexType>
+
+  <!-- 2.1 XML 전용 확장 영역 (CSV 21개 열에 대응하는 칸이 없다) -->
+  <xs:complexType name="CuttingComponentsType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">바디에 끼우는 인서트 목록. 인서트가 없으면 빈 목록이거나 태그를 뺀다.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="cutting_component" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:all>
+            <xs:element name="insert_code" type="ModelCodeType" minOccurs="0"/>
+            <xs:element name="corner_radius" type="CornerRadiusType" minOccurs="0"/>
+            <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+            <xs:element name="thickness" type="NonNegativeDecimal" minOccurs="0"/>
+            <xs:element name="edges_per_insert" type="CountType" minOccurs="0"/>
+          </xs:all>
+          <xs:attribute name="id" type="xs:token"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="AssemblyType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">홀더 조립 정보.</xs:documentation>
+    </xs:annotation>
+    <xs:all>
+      <xs:element name="holder_type" type="ModelCodeType" minOccurs="0"/>
+      <xs:element name="projection_length" type="NonNegativeDecimal" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">홀더 끝에서 공구 끝까지 돌출 길이 (mm)</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="RecommendedCuttingDataType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">소재별 추천 절삭조건. 단위: vc m/min, fz mm/tooth, ap mm.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="material_group" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="code" use="required">
+            <xs:simpleType>
+              <xs:restriction base="xs:token">
+                <xs:minLength value="1"/>
+                <xs:maxLength value="50"/>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+          <xs:attribute name="vc_min" type="NonNegativeDecimal"/>
+          <xs:attribute name="vc_max" type="NonNegativeDecimal"/>
+          <xs:attribute name="fz_min" type="NonNegativeDecimal"/>
+          <xs:attribute name="fz_max" type="NonNegativeDecimal"/>
+          <xs:attribute name="ap_max" type="NonNegativeDecimal"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- 2.2 공구 종류별 치수 -->
+  <xs:attributeGroup name="GeometryUnits">
+    <xs:attribute name="unit" type="xs:token" fixed="mm"/>
+    <xs:attribute name="angle_unit" type="xs:token" fixed="deg"/>
+  </xs:attributeGroup>
+
+  <xs:complexType name="EndmillGeometryType">
+    <xs:all>
+      <xs:element name="cutter_diameter" type="CutterDiameterType" minOccurs="0"/>
+      <xs:element name="shank_diameter" type="ShankDiameterType" minOccurs="0"/>
+      <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+      <xs:element name="overall_length" type="OverallLengthType" minOccurs="0"/>
+      <xs:element name="usable_length" type="UsableLengthType" minOccurs="0"/>
+      <xs:element name="corner_radius" type="CornerRadiusType" minOccurs="0"/>
+      <xs:element name="helix_angle" type="HelixAngleType" minOccurs="0"/>
+      <xs:element name="number_of_teeth" type="NumberOfTeethType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+  <xs:complexType name="IndexableCutterGeometryType">
+    <xs:all>
+      <xs:element name="cutter_diameter" type="CutterDiameterType" minOccurs="0"/>
+      <xs:element name="shank_diameter" type="ShankDiameterType" minOccurs="0"/>
+      <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+      <xs:element name="overall_length" type="OverallLengthType" minOccurs="0"/>
+      <xs:element name="usable_length" type="UsableLengthType" minOccurs="0"/>
+      <xs:element name="corner_radius" type="CornerRadiusType" minOccurs="0"/>
+      <xs:element name="approach_angle" type="ApproachAngleType" minOccurs="0"/>
+      <xs:element name="number_of_teeth" type="NumberOfTeethType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+  <xs:complexType name="FormMillGeometryType">
+    <xs:all>
+      <xs:element name="cutter_diameter" type="CutterDiameterType" minOccurs="0"/>
+      <xs:element name="shank_diameter" type="ShankDiameterType" minOccurs="0"/>
+      <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+      <xs:element name="overall_length" type="OverallLengthType" minOccurs="0"/>
+      <xs:element name="usable_length" type="UsableLengthType" minOccurs="0"/>
+      <xs:element name="corner_radius" type="CornerRadiusType" minOccurs="0"/>
+      <xs:element name="approach_angle" type="ApproachAngleType" minOccurs="0"/>
+      <xs:element name="helix_angle" type="HelixAngleType" minOccurs="0"/>
+      <xs:element name="number_of_teeth" type="NumberOfTeethType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+  <xs:complexType name="DrillGeometryType">
+    <xs:all>
+      <xs:element name="cutter_diameter" type="CutterDiameterType" minOccurs="0"/>
+      <xs:element name="shank_diameter" type="ShankDiameterType" minOccurs="0"/>
+      <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+      <xs:element name="overall_length" type="OverallLengthType" minOccurs="0"/>
+      <xs:element name="usable_length" type="UsableLengthType" minOccurs="0"/>
+      <xs:element name="point_angle" type="PointAngleType" minOccurs="0"/>
+      <xs:element name="helix_angle" type="HelixAngleType" minOccurs="0"/>
+      <xs:element name="number_of_teeth" type="NumberOfTeethType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+  <xs:complexType name="SpadeDrillGeometryType">
+    <xs:all>
+      <xs:element name="cutter_diameter" type="CutterDiameterType" minOccurs="0"/>
+      <xs:element name="shank_diameter" type="ShankDiameterType" minOccurs="0"/>
+      <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+      <xs:element name="overall_length" type="OverallLengthType" minOccurs="0"/>
+      <xs:element name="usable_length" type="UsableLengthType" minOccurs="0"/>
+      <xs:element name="point_angle" type="PointAngleType" minOccurs="0"/>
+      <xs:element name="number_of_teeth" type="NumberOfTeethType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+  <xs:complexType name="HoleFinishingGeometryType">
+    <xs:all>
+      <xs:element name="cutter_diameter" type="CutterDiameterType" minOccurs="0"/>
+      <xs:element name="shank_diameter" type="ShankDiameterType" minOccurs="0"/>
+      <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+      <xs:element name="overall_length" type="OverallLengthType" minOccurs="0"/>
+      <xs:element name="usable_length" type="UsableLengthType" minOccurs="0"/>
+      <xs:element name="point_angle" type="PointAngleType" minOccurs="0"/>
+      <xs:element name="approach_angle" type="ApproachAngleType" minOccurs="0"/>
+      <xs:element name="helix_angle" type="HelixAngleType" minOccurs="0"/>
+      <xs:element name="number_of_teeth" type="NumberOfTeethType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+  <xs:complexType name="NonCuttingGeometryType">
+    <xs:all>
+      <xs:element name="cutter_diameter" type="CutterDiameterType" minOccurs="0"/>
+      <xs:element name="shank_diameter" type="ShankDiameterType" minOccurs="0"/>
+      <xs:element name="overall_length" type="OverallLengthType" minOccurs="0"/>
+      <xs:element name="usable_length" type="UsableLengthType" minOccurs="0"/>
+      <xs:element name="number_of_teeth" type="NumberOfTeethType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+  <xs:complexType name="InsertGeometryType">
+    <xs:all>
+      <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+      <xs:element name="corner_radius" type="CornerRadiusType" minOccurs="0"/>
+      <xs:element name="approach_angle" type="ApproachAngleType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+  <xs:complexType name="UnknownToolGeometryType">
+    <xs:all>
+      <xs:element name="cutter_diameter" type="CutterDiameterType" minOccurs="0"/>
+      <xs:element name="shank_diameter" type="ShankDiameterType" minOccurs="0"/>
+      <xs:element name="cutting_edge_length" type="CuttingEdgeLengthType" minOccurs="0"/>
+      <xs:element name="overall_length" type="OverallLengthType" minOccurs="0"/>
+      <xs:element name="usable_length" type="UsableLengthType" minOccurs="0"/>
+      <xs:element name="corner_radius" type="CornerRadiusType" minOccurs="0"/>
+      <xs:element name="point_angle" type="PointAngleType" minOccurs="0"/>
+      <xs:element name="approach_angle" type="ApproachAngleType" minOccurs="0"/>
+      <xs:element name="helix_angle" type="HelixAngleType" minOccurs="0"/>
+      <xs:element name="number_of_teeth" type="NumberOfTeethType" minOccurs="0"/>
+    </xs:all>
+    <xs:attributeGroup ref="GeometryUnits"/>
+  </xs:complexType>
+
+  <!-- ===================================================================== -->
+  <!-- 3. 공구 타입 (CuttingToolBaseType 상속)                                 -->
+  <!-- ===================================================================== -->
+
+  <xs:complexType name="CuttingToolBaseType" abstract="true">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">모든 공구 태그의 공통 베이스. domain → tool.tool_domain (인서트 단품 · 정체 불명 재고는 UNKNOWN).</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="schema_version" type="xs:token" use="required" fixed="1.0"/>
+    <xs:attribute name="domain" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:token">
+          <xs:enumeration value="MILLING"/>
+          <xs:enumeration value="TURNING"/>
+          <xs:enumeration value="COMMON"/>
+          <xs:enumeration value="UNKNOWN"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="EndmillType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">솔리드 엔드밀 계열: 선단각 · 진입각 · 인서트 없음.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="IdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="EndmillGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+          <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
+          <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="IndexableCutterType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">인서트를 끼우는 커터 · 보링 헤드: 진입각과 인서트 목록이 있고 선단각 · 비틀림각은 없다.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="IdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="IndexableCutterGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="cutting_components" type="CuttingComponentsType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+          <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
+          <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="FormMillType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">측면 · T홈 · 더브테일 · 나사 · 성형 커터: 솔리드와 인서트형이 모두 있어 진입각 · 비틀림각 · 인서트를 다 허용한다.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="IdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="FormMillGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="cutting_components" type="CuttingComponentsType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+          <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
+          <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="DrillType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">솔리드 드릴 · 카운터 공구: 선단각이 있고 코너 R · 진입각은 없다.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="IdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="DrillGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+          <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
+          <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="SpadeDrillType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">교체식 팁 드릴: 선단각과 팁(인서트) 목록이 있고 비틀림각은 없다.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="IdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="SpadeDrillGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="cutting_components" type="CuttingComponentsType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+          <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
+          <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="HoleFinishingToolType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">리머 · 탭과 드릴 복합 공구: 선단각 · 진입각 · 비틀림각이 있고 코너 R 은 없다.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="IdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="HoleFinishingGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+          <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
+          <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="NonCuttingToolType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">터치 프로브 · 기준 공구. hand_of_cut · number_of_teeth 를 뺀 장착 공구는 NEUTRAL · 0 으로 적재한다 (미장착이면 NULL).</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="IdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="NonCuttingGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="NonCuttingTechnologyType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+          <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="StandaloneInsertType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">바디 없이 따로 보관하는 인서트 (iso14649_class NULL).</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="UnclassifiedIdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="InsertGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="UnknownToolType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">종류를 모르는 재고 (iso14649_class NULL). 아는 치수를 잃지 않도록 치수 태그를 모두 허용한다.</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="UnclassifiedIdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="UnknownToolGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="TurningToolStubType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">선반 공구 스텁: 지금의 CSV 열만 담는다. 선반 제원(노즈각 · 홈폭 등)은 iso14649_turning_v1.xsd 에서 확장한다 (가이드라인 부록 A).</xs:documentation>
+    </xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="CuttingToolBaseType">
+        <xs:all>
+          <xs:element name="identification" type="IdentificationType" minOccurs="0"/>
+          <xs:element name="geometry" type="IndexableCutterGeometryType" minOccurs="0"/>
+          <xs:element name="technology" type="TechnologyType" minOccurs="0"/>
+          <xs:element name="cutting_components" type="CuttingComponentsType" minOccurs="0"/>
+          <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
+          <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
+          <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+        </xs:all>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+
+  <!-- ===================================================================== -->
+  <!-- 4. 클래스별 태그                                                        -->
+  <!-- ===================================================================== -->
+
+  <!-- 4.1 밀링 (ISO 14649-111, 터치 프로브는 ISO 14649-10) + 자체 분류 reference_tool -->
+  <xs:element name="endmill" type="EndmillType"/>
+  <xs:element name="ballnose_endmill" type="EndmillType"/>
+  <xs:element name="bullnose_endmill" type="EndmillType"/>
+  <xs:element name="profiled_end_mill" type="FormMillType"/>
+  <xs:element name="facemill" type="IndexableCutterType"/>
+  <xs:element name="shouldermill" type="IndexableCutterType"/>
+  <xs:element name="side_mill" type="FormMillType"/>
+  <xs:element name="t_slot_mill" type="FormMillType"/>
+  <xs:element name="dovetail_mill" type="FormMillType"/>
+  <xs:element name="thread_mill" type="FormMillType"/>
+  <xs:element name="twist_drill" type="DrillType"/>
+  <xs:element name="tapered_drill" type="DrillType"/>
+  <xs:element name="spade_drill" type="SpadeDrillType"/>
+  <xs:element name="spotdrill" type="DrillType"/>
+  <xs:element name="step_drill" type="DrillType"/>
+  <xs:element name="counterbore" type="DrillType"/>
+  <xs:element name="countersink" type="DrillType"/>
+  <xs:element name="reaming_cutting_tool" type="HoleFinishingToolType"/>
+  <xs:element name="tapered_reamer" type="HoleFinishingToolType"/>
+  <xs:element name="combined_drill_and_reamer" type="HoleFinishingToolType"/>
+  <xs:element name="rotating_boring_cutting_tool" type="IndexableCutterType"/>
+  <xs:element name="tapping_cutting_tool" type="HoleFinishingToolType"/>
+  <xs:element name="combined_drill_and_tap" type="HoleFinishingToolType"/>
+  <xs:element name="touch_probe" type="NonCuttingToolType"/>
+  <xs:element name="reference_tool" type="NonCuttingToolType"/>
+
+  <!-- 4.2 분류가 없는 재고 (iso14649_class NULL) -->
+  <xs:element name="cutting_component" type="StandaloneInsertType"/>
+  <xs:element name="unknown_tool" type="UnknownToolType"/>
+
+  <!-- 4.3 선반 스텁 (ISO 14649-121) -->
+  <xs:element name="general_turning_tool" type="TurningToolStubType"/>
+  <xs:element name="grooving_tool" type="TurningToolStubType"/>
+  <xs:element name="knurling_tool" type="TurningToolStubType"/>
+  <xs:element name="turning_threading_tool" type="TurningToolStubType"/>
+
+  <xs:group name="MillingToolChoiceGroup">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">밀링 가공기에 꽂을 수 있는 공구 25종. tool_catalog 와 공정계획의 tool_reference 가 함께 쓴다.</xs:documentation>
+    </xs:annotation>
+    <xs:choice>
+      <xs:element ref="endmill"/>
+      <xs:element ref="ballnose_endmill"/>
+      <xs:element ref="bullnose_endmill"/>
+      <xs:element ref="profiled_end_mill"/>
+      <xs:element ref="facemill"/>
+      <xs:element ref="shouldermill"/>
+      <xs:element ref="side_mill"/>
+      <xs:element ref="t_slot_mill"/>
+      <xs:element ref="dovetail_mill"/>
+      <xs:element ref="thread_mill"/>
+      <xs:element ref="twist_drill"/>
+      <xs:element ref="tapered_drill"/>
+      <xs:element ref="spade_drill"/>
+      <xs:element ref="spotdrill"/>
+      <xs:element ref="step_drill"/>
+      <xs:element ref="counterbore"/>
+      <xs:element ref="countersink"/>
+      <xs:element ref="reaming_cutting_tool"/>
+      <xs:element ref="tapered_reamer"/>
+      <xs:element ref="combined_drill_and_reamer"/>
+      <xs:element ref="rotating_boring_cutting_tool"/>
+      <xs:element ref="tapping_cutting_tool"/>
+      <xs:element ref="combined_drill_and_tap"/>
+      <xs:element ref="touch_probe"/>
+      <xs:element ref="reference_tool"/>
+    </xs:choice>
+  </xs:group>
+
+  <!-- ===================================================================== -->
+  <!-- 5. 루트                                                                -->
+  <!-- ===================================================================== -->
+
+  <xs:element name="tool_catalog">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">공구 카탈로그. 공구가 적힌 순서가 tool_id 순서가 된다. 공구가 하나도 없는 파일은 받지 않는다.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:choice maxOccurs="unbounded">
+        <xs:group ref="MillingToolChoiceGroup"/>
+        <xs:element ref="cutting_component"/>
+        <xs:element ref="unknown_tool"/>
+        <xs:element ref="general_turning_tool"/>
+        <xs:element ref="grooving_tool"/>
+        <xs:element ref="knurling_tool"/>
+        <xs:element ref="turning_threading_tool"/>
+      </xs:choice>
+      <xs:attribute name="schema_version" type="xs:token" use="required" fixed="1.0"/>
+      <xs:attribute name="standard" type="xs:token" use="required" fixed="ISO-14649-111"/>
+    </xs:complexType>
+  </xs:element>
+
+</xs:schema>

@@ -10,7 +10,7 @@
   <a href="https://www.sqlalchemy.org/"><img src="https://img.shields.io/badge/SQLAlchemy-2.0%2B-red.svg" alt="ORM" /></a>
   <a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-1.61%2B-FF4B4B.svg" alt="Frontend" /></a>
   <a href="https://www.iso.org/"><img src="https://img.shields.io/badge/Standard-ISO%2014649%20(STEP--NC)-green.svg" alt="Standard" /></a>
-  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.4-brightgreen.svg" alt="Release" /></a>
+  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.5-brightgreen.svg" alt="Release" /></a>
 </p>
 
 공작기계지능화실험실(Machine Tool Intelligence Lab)의 **통합 제조 데이터베이스 및 가공 데이터 분석 시스템**입니다.  
@@ -198,7 +198,9 @@ ManufacturingDB/
 │   ├── compare_xml_tdms.py           #   장비 XML 값 대 TDMS+NC 계산값 비교표 (읽기 전용, CSV 저장)
 │   ├── tdms_visualizer.py            #   TDMS Parquet/FFT 변환 백그라운드 데몬
 │   ├── tdms_alignment.py             #   NC 블록 대조 가공 구간 판별, 실행 사이클(가공 시작·종료), UTC→KST 시간축 정렬
-│   ├── tool_inserter.py              #   ISO 14649 공구 마스터 검증 및 일괄 적재 (스냅샷 기반 재연결)
+│   ├── tool_inserter.py              #   ISO 14649 공구 마스터 검증 및 일괄 적재 (스냅샷 기반 재연결, spec_xml 백필)
+│   ├── tool_xml.py                   #   ISO 14649 공구 제원 → 클래스별 XML 직렬화 및 XSD 검증 (DB→XML)
+│   ├── xml_safe.py                   #   외부 엔티티 차단 XML 파서 · 정규형 SHA-256 공용 헬퍼
 │   ├── pipeline_control.py           #   파이프라인 상태 제어 인터페이스
 │   ├── pipeline_config.json          #   파서 활성화 및 일시정지 상태 설정 파일
 │   ├── integrity.py                  #   SHA-256 기반 원본 무결성 검증
@@ -241,6 +243,13 @@ ManufacturingDB/
 │       ├── test_sync_column_comments.py # 운영 DB 주석 반영 계획·DDL 테스트
 │       ├── test_natural_sort.py      #   자연 정렬(측정 위치·T번호·부품명) · 조도 CSV · API 순서 테스트
 │       ├── test_release_version.py   #   배포 판 번호(README·대시보드·컨트롤러) 일치 검사
+│       ├── test_xml_safe.py          #   안전 XML 파서(외부 엔티티/DTD 차단) · 정규형 SHA-256 테스트
+│       ├── test_tool_xml.py          #   공구 DB→XML 직렬화 · XSD 검증 · spec_xml 백필 테스트
+│       ├── test_schema_patch.py      #   무중단 스키마 보정(AFTER·독립 실행·백필·models 대조) 테스트
+│       ├── test_api_serializers.py   #   REST API 직렬화(deferred XML/바이너리 이름 기반 제외) 테스트
+│       ├── test_iso14649_tool_schema.py # ISO 14649-111 공구 XSD 1.0 · 클래스별 템플릿 · 샘플 검증
+│       ├── test_iso14649_plan_schema.py # ISO 14649-10/11 밀링 공정계획 XSD 1.0 · 샘플 검증
+│       ├── verify_schema_patch.py    #   실제 MySQL 스키마 보정·컬럼 순서·백필 검증
 │       └── verify_e2e_cutting_conditions.py # 절삭조건 E2E 데이터베이스 연동 검증
 │
 ├── frontend/                         # Streamlit 웹 대시보드
@@ -281,6 +290,8 @@ ManufacturingDB/
 │
 └── docs/                             # 기술 문서 및 표준 데이터
     ├── gemini.md                     # 시스템 아키텍처 상세 기술 명세
+    ├── iso14649_milling_xml_guideline.md # ISO 14649 밀링 XML 구현 가이드라인 (2차 개정)
+    ├── schemas/                      # ISO 14649 XML XSD 1.0 규격(공구·밀링 계획) · 빈 템플릿 12종 · 예제 2종
     ├── tool_iso14649.csv             # 공구 마스터 초기 표준 데이터
     ├── tool_iso14649_schema.sql      # Tool 테이블 DDL 스키마
     └── tool_iso14649_sources.md      # 공구 제원 출처 및 실물 대조 문서
@@ -530,6 +541,31 @@ Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니�
 ---
 
 ## 릴리즈 노트 (Release Notes)
+
+### [V3.3.5] - 2026-12-24
+**ISO 14649 (STEP-NC) 밀링 XML 기반 공구 · 공정계획(Workplan · Workingstep) 전환을 위한 규격 · 스키마 · 공용 XML 기반(Wave 1 전반)**을 반영했습니다. 기존 NC+TDMS 파이프라인과 공구 마스터 CSV 형식(21개 열)은 그대로 유지되며, XML 업로드 · 공정계획 XML 파서 · 파이프라인/UI/API 연동은 이후 판에서 순차 반영합니다.
+
+- **구현 가이드라인 확정 (`docs/iso14649_milling_xml_guideline.md`, 2차 개정)**:
+  - 공구 클래스별 XSD 1.0 다형성(`CuttingToolBaseType` 상속 + `xs:choice`) 및 빈 XML 템플릿 설계(방식 A) 확정
+  - STEP-NC Workplan 신원 영구 고정(`nc_hash='XML:<plan_xml_hash>'`), `is_protected_plan()` 단일 가드, Job `XML/` 계획 사본 기반 연결 원칙, 원본 바이트/정규형 해시 분리 정의
+- **ISO 14649 XML XSD 1.0 규격 · 템플릿 · 예제 (`docs/schemas/`)**:
+  - 공구 규격 `iso14649_tool_v1.xsd` (`ALLOWED_CLASSES` 29종 + `<cutting_component>` · `<unknown_tool>` + 선반 4종 스텁)
+  - 밀링 공정계획 규격 `iso14649_milling_plan_v1.xsd` (파일당 `<work_plan>` 1개, `generated_from="NC"`, `<unclassified_feature>` / `<unclassified_operation>` 지원)
+  - 공구 클래스별 빈 XML 템플릿 12종(`templates/`) · 밀링 샘플 XML 2종(`examples/`) · LF 줄바꿈 유지용 `.gitattributes`
+- **데이터베이스 스키마 확장 26개 컬럼 (`backend/DB/models.py`, `schema_patch.py`, `docs/tool_iso14649_schema.sql`)**:
+  - `tool`(4: `tool_domain`, `spec_xml`, `spec_xml_version`, `spec_xml_sha256` — `AFTER memo` 위치 고정), `job_tool_assignment`(1: `tool_spec_xml`), `part`(4: `stock_shape`, `stock_geometry`, `material_standard`, `global_tolerance`), `workplan`(6: `process_type`, `plan_source`, `plan_xml_hash`, `setup_name`, `setup_number`, `plan_version`), `workplan_file_archive`(3: `stepnc_xml_raw_path`, `stepnc_xml_content`, `stepnc_xml_sha256`), `workingstep`(8: `plan_step_id`, `feature_id_ref`, `operation_id_ref`, `allowance`, `setup_info`, `plan_note`, `planned_tool_spec`, `spec_xml`)
+  - 대용량 XML · 계획 바이너리 컬럼은 SQLAlchemy `deferred()` 선언으로 기존 목록 조회에서 제외
+  - `schema_patch.py` 강화: 컬럼별 독립 `ALTER` 실행(하나가 실패해도 나머지 진행·요약 보고), `LOCK_WAIT_SECONDS=10` 및 `GET_LOCK` 동시 기동 직렬화, 옛 `tool` 테이블 건너뛰기, `tool.spec_xml` 미충전 행 자동 백필(`_backfill_tool_xml`), CP949 안전 출력(`_say`)
+  - `migrate_tool_iso14649.py`: `tool` 참조 외래키 정리 범위를 `workingstep` · `job_tool_assignment`로 일반화
+  - `tests/verify_tool_csv.py`: DDL 대조에서 CSV에 없는 `TOOL_XML_COLUMNS` 4개 제외
+- **공용 안전 XML · 공구 직렬화 모듈 및 기존 공구 백필**:
+  - `backend/xml_safe.py`: 외부 엔티티·DTD·네트워크 차단 파서(`safe_xml_parser`) 및 정규형 해시(`canonical_sha256`, `c14n2` + `strip_text=True`) 단일 소스
+  - `backend/tool_xml.py`: DB 공구 행 → 클래스별 ISO 14649 XML 직렬화 및 XSD 1.0 검증 (DB→XML, `lxml` 늦은 import)
+  - `backend/tool_inserter.py`: `TOOL_COLUMNS` 21개 고정 + `TOOL_XML_COLUMNS` 분리, `tool_domain_of()`(분류 없는 재고/인서트는 `UNKNOWN`), `backfill_spec_xml()`(`tool_id`·제원·`updated_at` 불변, 행 잠금)
+- **REST API 직렬화 보호 (`backend/api/serializers.py`)**:
+  - `model_to_dict()`에 `exclude_xml: bool = True` 추가 및 `XML_COLUMNS`(`spec_xml`, `tool_spec_xml`, `planned_tool_spec`) · `DEFERRED_BINARY_COLUMNS`(`stepnc_xml_content`)를 `getattr` 이전에 이름으로 제외(N+1 조회 방지)
+- **테스트 및 픽스처**:
+  - `test_xml_safe.py`, `test_tool_xml.py`, `test_schema_patch.py`, `test_api_serializers.py`, `test_iso14649_tool_schema.py`, `test_iso14649_plan_schema.py`, `verify_schema_patch.py`, `fixtures/milling_plan_every_field.xml`, `fixtures/schema_v3.3.4.sql` 추가
 
 ### [V3.3.4] - 2026-11-30
 장비 로그 없이 들어온 Job 의 **CNC 요약(주축 부하 · 회전수 · 이송)이 비어 있던 문제**를 고쳤습니다 (사이트 PC Job 5 · O1110). V3.3.0 부터 CNC 요약은 TDMS CNC 채널로 계산하지만, 그 전 판에서 변환된 Job 은 수집기가 다시 변환하지 않아 `tools\recompute_jobs.bat` 2단계를 돌리기 전까지 비어 있었습니다. 스키마 변경은 없습니다.

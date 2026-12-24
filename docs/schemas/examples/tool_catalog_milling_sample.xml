@@ -1,0 +1,186 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  밀링 공구 카탈로그 예제 (docs/schemas/iso14649_tool_v1.xsd)
+
+  공구 일곱 개의 식별 · 치수 · 재질 · 현장 값은 docs/tool_iso14649.csv 에 있는 그대로다. CSV 에서 빈칸인 값은 태그가 없다.
+  XML 에만 있는 칸 중 인서트 형번과 치수는 CSV 비고에서 옮겼고, 홀더(assembly)와 추천 절삭조건
+  (recommended_cutting_data)은 적는 방법을 보이려는 예시 값이라 실제 값이 아니다.
+
+  공구 마스터는 올린 파일의 내용으로 통째로 바뀐다. 이 예제를 올리면 공구가 일곱 개만 남는다.
+-->
+<tool_catalog schema_version="1.0" standard="ISO-14649-111">
+  <!-- 터치 프로브: 재질 · 코팅 · 추천 절삭조건 태그가 없다. 직경은 스타일러스 볼 직경 -->
+  <touch_probe schema_version="1.0" domain="MILLING">
+    <identification>
+      <tool_code>T05</tool_code>
+      <manufacturer>Renishaw</manufacturer>
+      <hand_of_cut>NEUTRAL</hand_of_cut>
+    </identification>
+    <geometry unit="mm" angle_unit="deg">
+      <cutter_diameter>6</cutter_diameter>
+      <number_of_teeth>0</number_of_teeth>
+    </geometry>
+    <technology>
+      <coolant_through>false</coolant_through>
+    </technology>
+    <shopfloor>
+      <stock_count>1</stock_count>
+      <memo>스핀들 터치 프로브(모델 미상). Ø6은 스타일러스 볼 직경으로 추정 - 교정된 전기적 반경은 별도 관리</memo>
+    </shopfloor>
+  </touch_probe>
+
+  <!-- 솔리드 엔드밀: 선단각 · 진입각 태그가 없다. 날장 · 전장은 아직 실측 전이라 뺐다 -->
+  <endmill schema_version="1.0" domain="MILLING">
+    <identification>
+      <tool_code>T06</tool_code>
+      <manufacturer>WIDIN</manufacturer>
+      <hand_of_cut>RIGHT</hand_of_cut>
+    </identification>
+    <geometry unit="mm" angle_unit="deg">
+      <cutter_diameter>12</cutter_diameter>
+      <shank_diameter>12</shank_diameter>
+      <corner_radius>0</corner_radius>
+      <helix_angle>45</helix_angle>
+      <number_of_teeth>3</number_of_teeth>
+    </geometry>
+    <technology>
+      <tool_material>CARBIDE</tool_material>
+      <coating_type>DLC</coating_type>
+    </technology>
+    <shopfloor>
+      <stock_count>5</stock_count>
+      <memo>시트 분류 '엔드밀'에 따라 플랫으로 둠. 시트 형번 WAR503은 카탈로그상 코너R 시리즈(WAR503120 R0.5·날장 32·전장 80 / WAR503121 R1.0·45·100) - 날장·전장은 실측으로 확정</memo>
+    </shopfloor>
+    <!-- 예시 값 -->
+    <assembly>
+      <holder_type>BT40-ER32-70</holder_type>
+      <projection_length>42.5</projection_length>
+    </assembly>
+    <!-- 예시 값 -->
+    <recommended_cutting_data>
+      <material_group code="AL6061" vc_min="200" vc_max="450" fz_min="0.04" fz_max="0.10" ap_max="12.0"/>
+    </recommended_cutting_data>
+  </endmill>
+
+  <!-- 인서트형 숄더밀: 진입각과 인서트 목록이 있고 비틀림각은 없다 -->
+  <shouldermill schema_version="1.0" domain="MILLING">
+    <identification>
+      <tool_code>T07</tool_code>
+      <manufacturer>Sandvik Coromant</manufacturer>
+      <model_code>R390-016A16-11L</model_code>
+      <hand_of_cut>RIGHT</hand_of_cut>
+    </identification>
+    <geometry unit="mm" angle_unit="deg">
+      <cutter_diameter>16</cutter_diameter>
+      <shank_diameter>16</shank_diameter>
+      <cutting_edge_length>10</cutting_edge_length>
+      <overall_length>100</overall_length>
+      <usable_length>25</usable_length>
+      <corner_radius>0.8</corner_radius>
+      <approach_angle>90</approach_angle>
+      <number_of_teeth>2</number_of_teeth>
+    </geometry>
+    <technology>
+      <coolant_through>true</coolant_through>
+    </technology>
+    <cutting_components>
+      <cutting_component id="INS1">
+        <insert_code>R390-11T308M-PM</insert_code>
+        <corner_radius>0.8</corner_radius>
+        <cutting_edge_length>10</cutting_edge_length>
+        <thickness>3.59</thickness>
+        <edges_per_insert>2</edges_per_insert>
+      </cutting_component>
+    </cutting_components>
+    <shopfloor>
+      <stock_count>1</stock_count>
+      <memo>CoroMill 390 인서트형. 인서트 R390-11T308M-PM(RE0.8, 재고 88·사용 4) - 재종 미기재</memo>
+    </shopfloor>
+  </shouldermill>
+
+  <!-- 트위스트 드릴: 선단각이 있고 코너 R · 진입각 태그가 없다 -->
+  <twist_drill schema_version="1.0" domain="MILLING">
+    <identification>
+      <tool_code>T16</tool_code>
+      <manufacturer>OSG</manufacturer>
+      <model_code>GP3D1068K</model_code>
+      <hand_of_cut>RIGHT</hand_of_cut>
+    </identification>
+    <geometry unit="mm" angle_unit="deg">
+      <cutter_diameter>6.8</cutter_diameter>
+      <shank_diameter>7</shank_diameter>
+      <cutting_edge_length>34</cutting_edge_length>
+      <overall_length>74</overall_length>
+      <usable_length>22</usable_length>
+      <point_angle>140</point_angle>
+      <helix_angle>30</helix_angle>
+      <number_of_teeth>2</number_of_teeth>
+    </geometry>
+    <technology>
+      <tool_material>CARBIDE</tool_material>
+      <coating_type>WDI</coating_type>
+    </technology>
+    <shopfloor>
+      <stock_count>2</stock_count>
+      <memo>GP-3D 초경 드릴. 시트 'GD-3D1068K'는 오기로 판단. usable_length=유효가공깊이</memo>
+    </shopfloor>
+  </twist_drill>
+
+  <!-- 인서트형 페이스밀 -->
+  <facemill schema_version="1.0" domain="MILLING">
+    <identification>
+      <tool_code>T29</tool_code>
+      <manufacturer>KYOCERA</manufacturer>
+      <model_code>MFWN90125R</model_code>
+      <hand_of_cut>RIGHT</hand_of_cut>
+    </identification>
+    <geometry unit="mm" angle_unit="deg">
+      <cutter_diameter>125</cutter_diameter>
+      <cutting_edge_length>8</cutting_edge_length>
+      <overall_length>63</overall_length>
+      <approach_angle>90</approach_angle>
+      <number_of_teeth>6</number_of_teeth>
+    </geometry>
+    <technology>
+      <coolant_through>true</coolant_through>
+    </technology>
+    <cutting_components>
+      <cutting_component id="INS1">
+        <insert_code>WNMU0806</insert_code>
+        <corner_radius>0.8</corner_radius>
+      </cutting_component>
+    </cutting_components>
+    <shopfloor>
+      <stock_count>26</stock_count>
+      <memo>6날 코스피치: -6T-M(보어 Ø40) 또는 -6T(Ø38.1) - 접미사 확인. 재고 26은 인서트 수로 보임(사용 6). 인서트 WNMU0806(RE0.8)</memo>
+    </shopfloor>
+  </facemill>
+
+  <!-- 종류를 모르는 재고: 아는 값만 적는다. 분류가 없어 매거진 번호(tool_code)를 가질 수 없다 -->
+  <unknown_tool schema_version="1.0" domain="UNKNOWN">
+    <geometry unit="mm" angle_unit="deg">
+      <cutter_diameter>9.7</cutter_diameter>
+    </geometry>
+    <shopfloor>
+      <memo>[엑셀 2행] 직경 9.7 외 제조사·종류·규격·날 수·수량 모두 '?' - 확인 필요</memo>
+    </shopfloor>
+  </unknown_tool>
+
+  <!-- 바디 없이 따로 보관하는 인서트 -->
+  <cutting_component schema_version="1.0" domain="UNKNOWN">
+    <identification>
+      <manufacturer>Sandvik Coromant</manufacturer>
+      <model_code>R390-11T308M-PM</model_code>
+      <hand_of_cut>RIGHT</hand_of_cut>
+    </identification>
+    <geometry unit="mm" angle_unit="deg">
+      <cutting_edge_length>10</cutting_edge_length>
+      <corner_radius>0.8</corner_radius>
+      <approach_angle>90</approach_angle>
+    </geometry>
+    <shopfloor>
+      <stock_count>88</stock_count>
+      <memo>CoroMill 390 인서트 - 공구 본체가 아니라 ISO 14649 cutting_component 라 분류 비움. T07·R390-016A16L-11L용, 사용 4. 인서트당 날 2개·두께 3.59. 재종 미기재</memo>
+    </shopfloor>
+  </cutting_component>
+</tool_catalog>

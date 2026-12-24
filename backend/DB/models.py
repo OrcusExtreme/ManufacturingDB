@@ -2,8 +2,17 @@ import datetime
 
 from sqlalchemy import (CheckConstraint, Column, Integer, String, Float, Double, Boolean, DateTime,
                         JSON, ForeignKey, LargeBinary, Numeric, Text, UniqueConstraint, event, text)
-from sqlalchemy.orm import Session, relationship
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
+from sqlalchemy.orm import Session, deferred, relationship
 from .database import Base
+
+# ISO 14649 XML 원문 칸 (MySQL 은 MEDIUMTEXT, 시험용 SQLite 는 TEXT).
+#
+# XML 원문과 계획 XML 바이너리는 deferred() 로 선언한다. 행을 통째로 읽는 조회(db.query(Workingstep).all() 등)가
+# 쓰지도 않는 원문까지 끌어오지 않게 하기 위해서다. 원문이 필요한 곳만 그 칸을 지정해 읽거나 undefer() 를 쓴다
+# (세션을 닫은 뒤에 읽으면 DetachedInstanceError 다).
+# 칸을 더할 때는 api/serializers.py 의 제외 이름에도 넣는다. 빠뜨리면 목록 API 가 행마다 SELECT 를 한 번씩 더 한다.
+XML_TEXT = Text().with_variant(MEDIUMTEXT(), "mysql")
 
 
 # 영어 요일 이름. weekday() 가 돌려주는 0~6 을 그대로 색인한다.
@@ -124,6 +133,11 @@ class Part(Base):
     stock_y = Column(Float, comment='소재(블록) 크기 Y (mm, 공작물 Y 방향)')
     stock_z = Column(Float, comment='소재(블록) 두께 Z (mm, 윗면이 공작물 Z0)')
     stock_origin = Column(String(20), comment='공작물 원점 위치: corner(소재 윗면의 X·Y 가장 작은 모서리, 기본) / center(윗면 가운데)')
+    # STEP-NC 공정계획 XML 의 workpiece 에서 온다. NC 만 있는 부품에는 stock_shape 기본값 말고는 비어 있다.
+    stock_shape = Column(String(20), server_default=text("'block'"), comment='소재 형상 (block: 밀링 직육면체 / cylinder: 선반 원통)')
+    stock_geometry = Column(JSON, comment='소재 상세 기하 (원통 radius·height·z_offset 또는 확장 원점 정보)')
+    material_standard = Column(String(50), comment='소재 규격 코드 (예: KS_D6701, JIS_G4053)')
+    global_tolerance = Column(Float, comment='부품 전역 공차 (mm, ISO 14649 global_tolerance)')
 
     workplans = relationship("Workplan", back_populates="part", cascade="all, delete-orphan")
 
@@ -145,6 +159,18 @@ class Workplan(Base):
     # NC 원본 경로는 workplan_file_archive.nc_raw_path 로 옮겼다.
     # 보관소 사본은 원본과 같은 자리에 있다 (backend/vault_layout.py).
     # nc_hash 는 경로가 아니라 uq_workplan_identity 를 이루는 신원 값이라 여기 남는다.
+
+    # 이 계획이 어디서 왔는지. 기본값은 DB 가 넣는다(server_default) — 새로 만든 DB 와 컬럼을 붙여 올린 DB 의 구조가
+    # 같아야 하고, 원시 SQL 로 넣는 행도 NOT NULL 에 걸리지 않아야 한다.
+    # STEPNC_XML 계획의 nc_hash 는 'XML:<plan_xml_hash>' 이고, NC 가 나중에 와도 바뀌지 않는다.
+    process_type = Column(String(20), nullable=False, server_default=text("'milling'"),
+                          comment='가공 도메인 (milling / turning / mill_turn)')
+    plan_source = Column(String(20), nullable=False, server_default=text("'NC'"),
+                         comment='워킹스텝 출처: NC(NC 파싱, 기본) / STEPNC_XML(공정계획 XML 기준, NC 가 덮어쓰지 않음)')
+    plan_xml_hash = Column(String(32), comment='STEP-NC 공정계획 XML 정규형 SHA-256 앞 16자리 (nc_hash = XML:<이 값>)')
+    setup_name = Column(String(50), comment='셋업 이름 (예: SETUP_TOP, SETUP_B_RIGHT)')
+    setup_number = Column(Integer, comment='셋업 순번 (1부터)')
+    plan_version = Column(String(20), comment='공정계획 XML 버전 (예: v1.0)')
 
     part = relationship("Part", back_populates="workplans")
     workingsteps = relationship("Workingstep", back_populates="workplan", cascade="all, delete-orphan")
@@ -202,6 +228,13 @@ class Tool(Base):
     stock_count = Column(Integer, server_default=text("'0'"), comment='재고 수량')
     gauge_length = Column(Numeric(6, 3), comment='홀더 장착 후 게이지 라인 길이 (mm)')
     memo = Column(Text, comment='비고')
+    # [7] ISO 14649 XML. 공구 마스터 파일(CSV · XLSX)에는 없는 칸이라 tool_inserter.TOOL_COLUMNS 에 넣지 않는다.
+    #     자리(memo 다음, created_at 앞)는 schema_patch 의 AFTER · docs/tool_iso14649_schema.sql 과 같아야 한다.
+    tool_domain = Column(String(20), server_default=text("'UNKNOWN'"),
+                         comment='공구 적용 도메인 (MILLING / TURNING / COMMON / UNKNOWN: 정체불명·인서트 등 미분류)')
+    spec_xml = deferred(Column(XML_TEXT, comment='ISO 14649 공구 클래스별 스펙 XML (DB 값에서 다시 직렬화한 정규 형태 + 확장 노드)'))
+    spec_xml_version = Column(String(20), comment='spec_xml 스키마 버전 (예: 1.0)')
+    spec_xml_sha256 = Column(String(64), comment='spec_xml 정규형(c14n2 + strip_text)의 SHA-256')
     created_at = Column(DateTime, server_default=text("CURRENT_TIMESTAMP"), comment='등록 시각')
     updated_at = Column(DateTime, server_default=text("CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP"),
                         comment='수정 시각')
@@ -255,6 +288,15 @@ class Workingstep(Base):
     feature_geometry = Column(JSON, comment='가공 형상 크기 (mm: width·length·depth·floor_z·x·y, 근거 공구 지름 basis)')
     strategy = Column(String(30), comment='가공 전략 (unidirectional / bidirectional / contour / helical / circular, 드릴링은 NULL)')
     toolpaths = Column(JSON, comment='패스별 경로 (ISO 14649 toolpath: NC 줄·시작/끝·Z·ap·ae·길이·체적 목록)')
+    # 아래는 STEP-NC 공정계획 XML 로 만든 워킹스텝(workplan.plan_source = 'STEPNC_XML')에만 있다. NC 로 만든 행은 비어 있다.
+    plan_step_id = Column(String(50), comment='STEP-NC XML working_step 의 its_id (예: WS01)')
+    feature_id_ref = Column(String(50), comment='STEP-NC XML feature 의 its_id (예: F_slot_1)')
+    operation_id_ref = Column(String(50), comment='STEP-NC XML operation 의 its_id (예: OP01_SLOT1_ROUGH)')
+    allowance = Column(Float, comment='가공 여유량 (mm, 황삭 후 정삭 잔여량)')
+    setup_info = Column(JSON, comment='셋업 정보 (work_offset, safe_z, approach_dir, clamp_note)')
+    plan_note = Column(Text, comment='공정계획 근거 메모 (순서 이유, 공구 선정 근거, 예상 Ra 등)')
+    planned_tool_spec = deferred(Column(XML_TEXT, comment='STEP-NC XML 에 명시된 계획 공구 스펙 XML 조각 (<tool_reference> ... </tool_reference>)'))
+    spec_xml = deferred(Column(XML_TEXT, comment='이 워킹스텝의 경량 ISO 14649 XML 조각 (대용량 <its_toolpath><moves> 본문 제외; 전체 원문은 workplan_file_archive.stepnc_xml_content)'))
 
     workplan = relationship("Workplan", back_populates="workingsteps")
     tool = relationship("Tool", back_populates="workingsteps")
@@ -349,6 +391,7 @@ class JobToolAssignment(Base):
     tool_snapshot = Column(JSON, comment='지정 시점 공구 제원 (공구 마스터 CSV 와 같은 글자 표기)')
     assigned_by = Column(String(50), comment='지정한 작업자')
     assigned_at = Column(DateTime, comment='지정 시각')
+    tool_spec_xml = deferred(Column(XML_TEXT, comment='지정 시점 공구의 ISO 14649 XML 스냅샷 (공구 마스터 교체 시 불변 근거)'))
 
     job = relationship("Job", back_populates="tool_assignments")
     tool = relationship("Tool")
@@ -452,6 +495,13 @@ class WorkplanFileArchive(Base):
     workplan = relationship("Workplan", back_populates="file_archive")
     nc_file_content = Column(LargeBinary(length=(2**32)-1), nullable=True, comment='NC 원본 바이너리 (최대 4GB LONGBLOB)')
     nc_file_sha256 = Column(String(64), nullable=True, comment='nc_file_content 저장 시점의 SHA-256 (복원 검증 기준값)')
+    # STEP-NC 공정계획 XML 원본. 해시는 원본 바이트 그대로의 것(integrity.sha256_bytes)이고, 내용이 같은 계획인지 가리는
+    # 정규형 해시(workplan.plan_xml_hash)와 다른 값이다. 정규형 해시를 넣으면 무결성 검사가 '손상' 으로 본다.
+    stepnc_xml_raw_path = Column(String(1000), comment='STEP-NC 공정계획 XML 원본 경로 (RAW_DATA_ROOT 기준 상대경로)')
+    stepnc_xml_content = deferred(Column(LargeBinary(length=(2**32)-1), nullable=True,
+                                         comment='STEP-NC 공정계획 XML 원본 바이너리 (최대 15MB DB 이중화)'))
+    stepnc_xml_sha256 = Column(String(64), nullable=True,
+                               comment='stepnc_xml_content 원본 바이트의 SHA-256 (정규화하지 않음 — 무결성 검사가 원본 바이트를 다시 해시한다)')
 
 
 class JobFileArchive(Base):

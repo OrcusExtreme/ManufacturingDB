@@ -27,7 +27,7 @@ BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from sqlalchemy import inspect, text
+from sqlalchemy import inspect, select, text
 
 from DB.database import SessionLocal, engine
 from DB.models import Tool, Workingstep
@@ -42,6 +42,7 @@ TOOL_MASTER_VAULT_FILENAME = vault_layout.TOOL_MASTER_FILENAME
 TOOL_MASTER_VAULT_REL_PATH = vault_layout.tool_master_rel()
 
 # 파일 열 = 테이블 열 (순서 포함). tool_id · created_at · updated_at 은 DB 가 채운다.
+# 이 목록이 CSV 헤더 검사 · 내보내기 · Job 공구 스냅샷과 재연결을 함께 정한다. XML 칸은 여기 넣지 않는다.
 TOOL_COLUMNS = (
     "tool_code", "manufacturer", "model_code", "iso14649_class", "hand_of_cut",
     "cutter_diameter", "shank_diameter", "cutting_edge_length", "overall_length", "usable_length",
@@ -50,6 +51,9 @@ TOOL_COLUMNS = (
     "stock_count", "gauge_length", "memo",
 )
 DB_FILLED_COLUMNS = ("tool_id", "created_at", "updated_at")
+# 공구 마스터 파일에는 없고 테이블에만 있는 ISO 14649 XML 칸. 지금은 backfill_spec_xml() 만 채운다.
+TOOL_XML_COLUMNS = ("tool_domain", "spec_xml", "spec_xml_version", "spec_xml_sha256")
+TOOL_DB_COLUMNS = TOOL_COLUMNS + TOOL_XML_COLUMNS
 
 # ISO 14649-111:2010 공구 엔티티 + -10 의 touch_probe + -121(선반) 공구. 고른 근거는
 # docs/tool_iso14649_sources.md. 오타가 그대로 들어가지 않도록 이 이름만 받는다.
@@ -65,6 +69,11 @@ ISO14649_CLASSES = frozenset({
 # 표준에 해당 엔티티가 없어 따로 둔 이름 (마스터/게이지 툴)
 LOCAL_CLASSES = frozenset({"REFERENCE_TOOL"})
 ALLOWED_CLASSES = ISO14649_CLASSES | LOCAL_CLASSES
+# 선반 공구 (ISO 14649-121). 나머지 분류는 모두 밀링이다.
+TURNING_CLASSES = frozenset({
+    "GENERAL_TURNING_TOOL", "GROOVING_TOOL", "KNURLING_TOOL", "TURNING_THREADING_TOOL",
+})
+UNKNOWN_DOMAIN = "UNKNOWN"      # tool.tool_domain 의 기본값
 HAND_OF_CUT_VALUES = ("RIGHT", "LEFT", "NEUTRAL")
 
 _DECIMAL_COLUMNS = {   # (전체 자릿수, 소수 자릿수) — 스키마의 DECIMAL(p, s)
@@ -344,6 +353,69 @@ def archive_tool_master():
     except Exception as e:
         print(f"    - [경고] 공구 마스터 보관 실패: {e}")
         return None
+
+
+# ---------------------------------------------------------------------------
+# ISO 14649 XML 칸 채우기
+# ---------------------------------------------------------------------------
+def tool_domain_of(iso14649_class, current=None):
+    """공구의 tool_domain. 이미 정해진 값(current)이 있으면 그대로 두고, 비었거나 기본값이면 분류로 정한다.
+
+    분류가 없는 재고(정체 불명 공구, 따로 보관하는 인서트)를 밀링으로 적지 않는다. 모르는 것은 UNKNOWN 이다.
+    """
+    if current not in (None, UNKNOWN_DOMAIN):
+        return current
+    if iso14649_class is None:
+        return UNKNOWN_DOMAIN
+    return "TURNING" if iso14649_class in TURNING_CLASSES else "MILLING"
+
+
+def _tool_label(row):
+    """안내에 적을 공구 이름. 예: 'T06 WAR503120 (tool_id 6)', '미장착 (tool_id 20)'"""
+    return f"{' '.join(filter(None, (row['tool_code'] or '미장착', row['model_code'])))} (tool_id {row['tool_id']})"
+
+
+def backfill_spec_xml(conn):
+    """spec_xml 이 빈 공구에 도메인과 ISO 14649 XML 을 채운다. (XML 을 채운 수, [(공구, 못 채운 이유), ...])
+
+    schema_patch 가 부른다. 커밋도 부르는 쪽이 한다.
+
+      - tool_id 와 제원(TOOL_COLUMNS)은 읽기만 한다. 그래서 가공 이력의 공구 연결을 다시 맺지 않아도 된다.
+        공구 정보가 바뀐 것이 아니므로 updated_at 도 그대로 둔다.
+      - spec_xml 이 있는 행은 건드리지 않는다. 몇 번을 불러도 결과가 같다.
+      - XML 로 적을 수 없는 행은 도메인만 채우고 이유를 돌려준다. 한 행 때문에 나머지가 멈추지 않는다.
+      - lxml 이나 규격 파일을 쓸 수 없으면 도메인만 채운다. XML 은 다음에 다시 시도한다.
+    """
+    tool = Tool.__table__
+    # 읽은 뒤 쓰기 전에 공구 마스터가 교체되면 옛 제원의 XML 이 새 공구에 붙는다. 그래서 행을 잠그고 읽는다.
+    rows = conn.execute(
+        select(tool.c.tool_id, tool.c.tool_domain, *(tool.c[name] for name in TOOL_COLUMNS))
+        .where(tool.c.spec_xml.is_(None)).order_by(tool.c.tool_id).with_for_update()).mappings().all()
+    if not rows:
+        return 0, []
+
+    problems = []
+    try:
+        from tool_xml import spec_xml_columns, tool_schema
+        tool_schema()
+    except Exception as e:
+        spec_xml_columns = None
+        problems.append((f"공구 {len(rows)}개", f"XML 을 만들 수 없습니다 ({type(e).__name__}: {e})"))
+
+    filled = 0
+    for row in rows:
+        domain = tool_domain_of(row["iso14649_class"], row["tool_domain"])
+        values = {} if domain == row["tool_domain"] else {"tool_domain": domain}
+        if spec_xml_columns:
+            try:
+                values.update(spec_xml_columns({**row, "tool_domain": domain}))
+                filled += 1
+            except ToolMasterError as e:
+                problems.append((_tool_label(row), " / ".join(e.problems)))
+        if values:
+            conn.execute(tool.update().where(tool.c.tool_id == row["tool_id"])
+                         .values(updated_at=tool.c.updated_at, **values))
+    return filled, problems
 
 
 # ---------------------------------------------------------------------------

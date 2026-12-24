@@ -1,0 +1,241 @@
+"""공용 XML 파서 · 정규형 해시 (backend/xml_safe.py) — docs/iso14649_milling_xml_guideline.md P0-3 의 규칙을 고정한다.
+
+여기서 정한 값이 나중에 DB 신원(workplan.nc_hash = 'XML:' + 앞 16자리)이 된다. 계산 방법이 조용히 바뀌면
+이미 등록된 계획이 전부 '다른 계획'이 되므로, 해시 값 자체도 하나 적어 둔다.
+
+실제 MySQL · 외부 네트워크는 쓰지 않는다 (네트워크 차단 확인은 이 PC 안의 임시 포트로 한다).
+"""
+import hashlib
+import http.server
+import os
+import sys
+import threading
+
+import pytest
+from lxml import etree
+
+backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if backend_dir not in sys.path:
+    sys.path.append(backend_dir)
+
+from integrity import sha256_bytes, verify_content
+from xml_safe import canonical_sha256, safe_xml_parser
+
+EXAMPLES = os.path.join(os.path.dirname(backend_dir), "docs", "schemas", "examples")
+
+TOOL = """<?xml version="1.0" encoding="UTF-8"?>
+<endmill schema_version="1.0" domain="MILLING">
+  <identification>
+    <tool_code>T06</tool_code>
+    <manufacturer>WIDIN</manufacturer>
+  </identification>
+  <geometry unit="mm" angle_unit="deg">
+    <cutter_diameter>12</cutter_diameter>
+    <number_of_teeth>3</number_of_teeth>
+  </geometry>
+  <shopfloor>
+    <memo>플랫 엔드밀, 날장 32mm</memo>
+  </shopfloor>
+</endmill>
+"""
+# 위 공구의 정규형: 선언 없음 · 속성 이름순 · 요소 사이 공백 없음. canonical_sha256 은 이 글자의 SHA-256 이다.
+TOOL_CANONICAL = (
+    '<endmill domain="MILLING" schema_version="1.0">'
+    '<identification><tool_code>T06</tool_code><manufacturer>WIDIN</manufacturer></identification>'
+    '<geometry angle_unit="deg" unit="mm">'
+    '<cutter_diameter>12</cutter_diameter><number_of_teeth>3</number_of_teeth></geometry>'
+    '<shopfloor><memo>플랫 엔드밀, 날장 32mm</memo></shopfloor>'
+    '</endmill>'
+)
+TOOL_HASH = hashlib.sha256(TOOL_CANONICAL.encode("utf-8")).hexdigest()
+
+
+def _read(name):
+    with open(os.path.join(EXAMPLES, name), "rb") as f:
+        return f.read()
+
+
+def _one_line(data):
+    root = etree.fromstring(data, etree.XMLParser(remove_blank_text=True))
+    return etree.tostring(root.getroottree(), encoding="UTF-8", xml_declaration=True)
+
+
+def _attributes_reversed(data):
+    root = etree.fromstring(data)
+    for element in root.iter(etree.Element):
+        items = list(element.attrib.items())
+        element.attrib.clear()
+        for key, value in reversed(items):
+            element.set(key, value)
+    return etree.tostring(root.getroottree(), encoding="UTF-8", xml_declaration=True)
+
+
+DOCUMENTS = {
+    "공구 하나": lambda: TOOL.encode("utf-8"),
+    "공구 카탈로그 예제": lambda: _read("tool_catalog_milling_sample.xml"),
+    "공정계획 예제": lambda: _read("milling_plan_O0911_sample.xml"),
+}
+
+
+# ---------------------------------------------------------------------------
+# 정규형 해시: 보기만 다른 파일은 같은 값
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("document", DOCUMENTS)
+def test_same_content_in_four_layouts_has_one_hash(document):
+    indented = DOCUMENTS[document]()                                         # ① 들여쓰기 2칸
+    layouts = {
+        "① 들여쓰기 2칸": indented,
+        "② 한 줄": _one_line(indented),
+        "③ 속성 순서 변경": _attributes_reversed(indented),
+        "④ CRLF 줄바꿈": indented.replace(b"\n", b"\r\n"),
+    }
+    assert b"\r\n" not in indented
+    assert len(set(layouts.values())) == 4, "네 파일의 바이트가 서로 달라야 이 시험이 의미가 있다"
+    assert len({canonical_sha256(data) for data in layouts.values()}) == 1
+
+
+@pytest.mark.parametrize("document", DOCUMENTS)
+def test_default_c14n_would_not_be_enough(document):
+    """strip_text=True 가 필요한 이유. 이 시험이 실패하면(기본 옵션도 같아지면) 규칙을 다시 볼 수 있다."""
+    indented = DOCUMENTS[document]()
+    for method in ("c14n", "c14n2"):
+        plain = [etree.tostring(etree.fromstring(data), method=method)
+                 for data in (indented, _one_line(indented))]
+        assert plain[0] != plain[1]
+
+
+def test_hash_value_is_pinned():
+    """lxml 을 올렸을 때 정규형이 바뀌면 여기서 먼저 드러난다 (이미 저장된 신원과 어긋난다는 뜻이다)."""
+    assert canonical_sha256(TOOL) == TOOL_HASH
+    assert canonical_sha256('<b  z="1" a="2"><c/> <d> x </d></b>') == \
+        hashlib.sha256(b'<b a="2" z="1"><c></c><d>x</d></b>').hexdigest()                 # 빈 태그는 여닫이로 적는다
+
+
+def test_encoding_and_text_input_do_not_matter():
+    body = '<endmill domain="MILLING"><memo>날장 32mm</memo></endmill>'
+    expected = canonical_sha256(body)
+    assert canonical_sha256(body.encode("utf-8")) == expected
+    assert canonical_sha256(b"\xef\xbb\xbf" + body.encode("utf-8")) == expected       # 메모장이 붙이는 BOM
+    assert canonical_sha256("\ufeff" + body) == expected
+    declared = '<?xml version="1.0" encoding="EUC-KR"?>' + body
+    assert canonical_sha256(declared.encode("euc-kr")) == expected
+    assert canonical_sha256(declared) == expected                                     # 이미 풀린 글자면 선언을 무시
+
+
+# ---------------------------------------------------------------------------
+# 정규형 해시: 내용이 다르면 다른 값
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("before, after", [
+    ("<cutter_diameter>12</cutter_diameter>", "<cutter_diameter>12.000</cutter_diameter>"),
+    ("<cutter_diameter>12</cutter_diameter>", "<cutter_diameter>10</cutter_diameter>"),
+    ("플랫 엔드밀, 날장 32mm", "플랫 엔드밀,  날장 32mm"),
+    ("플랫 엔드밀, 날장 32mm", "플랫 엔드밀,\n날장 32mm"),
+    ('domain="MILLING"', 'domain="COMMON"'),
+    ("    <manufacturer>WIDIN</manufacturer>\n", ""),
+    ("    <manufacturer>WIDIN</manufacturer>\n", "    <manufacturer/>\n"),
+    ("  <shopfloor>", "  <!-- 2026-12-24 실측 -->\n  <shopfloor>"),
+], ids=["12→12.000", "다른 치수", "가운데 공백", "가운데 줄바꿈", "속성 값", "태그 없음", "빈 태그", "주석"])
+def test_content_change_changes_the_hash(before, after):
+    assert before in TOOL
+    assert canonical_sha256(TOOL.replace(before, after)) != TOOL_HASH
+
+
+def test_element_order_is_content():
+    assert canonical_sha256("<a><x/><y/></a>") != canonical_sha256("<a><y/><x/></a>")
+
+
+def test_edge_spaces_are_not_content():
+    """<memo> · <note> 의 앞뒤 공백에는 의미가 없다 (가이드라인 P1.3-3)."""
+    padded = TOOL.replace("<memo>플랫 엔드밀, 날장 32mm</memo>", "<memo>\n      플랫 엔드밀, 날장 32mm\n    </memo>")
+    assert padded != TOOL
+    assert canonical_sha256(padded) == TOOL_HASH
+
+
+# ---------------------------------------------------------------------------
+# 원본 바이트 해시(무결성)와는 다른 값이다
+# ---------------------------------------------------------------------------
+def test_canonical_hash_must_not_be_used_for_integrity():
+    data = TOOL.encode("utf-8")
+    assert verify_content(data, sha256_bytes(data)).ok is True
+    assert verify_content(data, canonical_sha256(data)).ok is False                   # 멀쩡한 파일이 '손상'이 된다
+    assert sha256_bytes(data) != sha256_bytes(data.replace(b"\n", b"\r\n"))
+
+
+# ---------------------------------------------------------------------------
+# 외부 자료 차단
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def local_web():
+    """요청 경로를 기록하는 임시 웹 서버 (127.0.0.1)."""
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'<!ENTITY x "LEAKED">')
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}", hits
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_external_file_entity_is_never_read(tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP-SECRET", encoding="utf-8")
+    payload = f'<!DOCTYPE a [<!ENTITY x SYSTEM "{secret.as_uri()}">]><a><memo>&x;</memo></a>'.encode("utf-8")
+    root = etree.fromstring(payload, safe_xml_parser())
+    assert b"TOP-SECRET" not in etree.tostring(root.getroottree())
+    assert "TOP-SECRET" not in "".join(t for t in root.itertext() if isinstance(t, str))
+    with pytest.raises(ValueError, match="DOCTYPE"):
+        canonical_sha256(payload)
+
+
+def test_no_network_request_is_made(local_web):
+    base, hits = local_web
+    for payload in (
+        f'<!DOCTYPE a SYSTEM "{base}/a.dtd"><a>1</a>',
+        f'<!DOCTYPE a [<!ENTITY x SYSTEM "{base}/x.txt">]><a>&x;</a>',
+        f'<!DOCTYPE a [<!ENTITY % p SYSTEM "{base}/p.dtd"> %p;]><a>1</a>',
+    ):
+        try:
+            etree.fromstring(payload.encode("utf-8"), safe_xml_parser())
+        except etree.XMLSyntaxError:
+            pass                                                                      # 거부해도 된다. 요청만 없으면 된다
+        with pytest.raises((ValueError, etree.XMLSyntaxError)):
+            canonical_sha256(payload)
+    assert hits == []
+
+
+def test_entity_bomb_is_rejected():
+    levels = "".join(f'<!ENTITY a{i} "{("&a%d;" % (i - 1)) * 10}">' for i in range(1, 10))
+    bomb = f'<!DOCTYPE a [<!ENTITY a0 "ha">{levels}]><a>&a9;</a>'
+    with pytest.raises((ValueError, etree.XMLSyntaxError)):
+        canonical_sha256(bomb)
+
+
+def test_deep_nesting_is_rejected():
+    with pytest.raises(etree.XMLSyntaxError):
+        canonical_sha256("<a>" * 1000 + "</a>" * 1000)
+
+
+@pytest.mark.parametrize("option", ["resolve_entities", "no_network", "dtd_validation", "huge_tree"])
+def test_safety_options_cannot_be_overridden(option):
+    with pytest.raises(TypeError):
+        safe_xml_parser(**{option: True})
+
+
+@pytest.mark.parametrize("broken", ["", "   ", "<a><b></a>", "<a>", "None"])
+def test_broken_xml_raises_syntax_error(broken):
+    with pytest.raises(etree.XMLSyntaxError):
+        canonical_sha256(broken)

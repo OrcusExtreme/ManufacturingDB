@@ -1,0 +1,941 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ISO 14649-10 / 11 밀링 공정계획(STEP-NC) XSD 1.0 (v1)
+
+  근거 문서: docs/iso14649_milling_xml_guideline.md 의 P1.3(직렬화 규약) · P1.5(구조) · P4.4(DB 매핑).
+  공구 요소는 iso14649_tool_v1.xsd 의 MillingToolChoiceGroup 을 그대로 쓴다 (xs:include, 두 파일은 같은 폴더에 둔다).
+
+  구성
+    1. 값 타입          길이 mm · 이송 mm/min · 회전수 rpm · 체적 mm3 · 각도 deg
+    2. 좌표 · 위치
+    3. <workpiece>      소재
+    4. <features>       가공 형상 6종 + unclassified_feature
+    5. <operations>     가공 공정 15종 + unclassified_operation
+    6. <work_plans>     work_plan 하나 > workingsteps > working_step > its_toolpath
+    7. 루트             <step_nc_plan> 과 참조 검사 (feature_refs · operation_ref)
+
+  읽는 법
+    - 묶음 안 태그의 순서는 자유다 (xs:all). 순서가 정해진 곳은 <tool_reference> 와 <circular_move> 둘뿐이다.
+      그 밖의 자리에서 "This element is not expected" 는 그 묶음에 없는 태그이거나 두 번 적었다는 뜻이다.
+    - type 속성은 적지 않아도 된다. 적으면 이 파일에 정한 값과 같아야 한다 (형상 · 공정은 태그 이름과 같은 값).
+      its_boundary_geometry 의 type 은 소재 모양을 정하는 값이라 꼭 적는다.
+    - 값을 모르면 태그를 뺀다. 숫자 · 불리언 태그는 비워 둘 수 없고 "None" 도 오류다.
+    - XSD 1.0 으로 표현할 수 없는 규칙은 파이썬 검증(stepnc_xml_parser.py)이 본다: 루트가 step_nc_plan 인지
+      (iso14649_tool_v1.xsd 의 공구 태그도 단독 루트로 유효하다), order 가 1부터 이어지는지,
+      tool_num 과 공구 안 tool_code 가 같은 번호인지, line_start ≤ line_end 이고 min ≤ max 인지.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" version="1.0">
+
+  <xs:include schemaLocation="iso14649_tool_v1.xsd"/>
+
+  <!-- ===================================================================== -->
+  <!-- 1. 값 타입                                                             -->
+  <!-- ===================================================================== -->
+
+  <!-- 계획 숫자는 xs:double 이다 (외부 CAPP 가 10.000000000000002 · 1e-16 처럼 적는다).
+       범위를 두어 INF · NaN 을 막는다. 공구 제원은 DB 열이 DECIMAL 이라 xs:decimal 을 쓴다. -->
+  <xs:simpleType name="RealType">
+    <xs:restriction base="xs:double">
+      <xs:minInclusive value="-1000000000000"/>
+      <xs:maxInclusive value="1000000000000"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="NonNegativeRealType">
+    <xs:restriction base="RealType">
+      <xs:minInclusive value="0"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PositiveRealType">
+    <xs:restriction base="RealType">
+      <xs:minExclusive value="0"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="RatioType">
+    <xs:restriction base="xs:double">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="PositiveIntType">
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="IdType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">its_id 와 그것을 가리키는 값. 1~50자 (DB plan_step_id · feature_id_ref · operation_id_ref 가 VARCHAR(50)).</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="50"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Name20Type">
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="20"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Name50Type">
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="50"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Name100Type">
+    <xs:restriction base="xs:token">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CoordinateModeType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">밀링은 cartesian 만 쓴다 (선반의 radius · diameter 는 선반 XSD 에서 정한다).</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="cartesian"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="StockOriginType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">공작물 원점 위치 → part.stock_origin. corner = 소재 윗면의 X · Y 가장 작은 모서리, center = 윗면 가운데. 둘 다 윗면이 Z0.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="corner"/>
+      <xs:enumeration value="center"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="WallOrOpenType">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="wall"/>
+      <xs:enumeration value="open"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- ===================================================================== -->
+  <!-- 2. 좌표 · 위치 (공작물 좌표 mm, 소재 윗면이 Z0)                          -->
+  <!-- ===================================================================== -->
+
+  <xs:complexType name="PointType">
+    <xs:all>
+      <xs:element name="x" type="RealType"/>
+      <xs:element name="y" type="RealType"/>
+      <xs:element name="z" type="RealType"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="cartesian_point"/>
+  </xs:complexType>
+  <xs:complexType name="PositionType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">시작 · 끝 위치. 모르는 축은 태그를 뺀다 (DB JSON 에서는 null).</xs:documentation>
+    </xs:annotation>
+    <xs:all>
+      <xs:element name="x" type="RealType" minOccurs="0"/>
+      <xs:element name="y" type="RealType" minOccurs="0"/>
+      <xs:element name="z" type="RealType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="cartesian_point"/>
+  </xs:complexType>
+  <xs:complexType name="ArcCenterType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">XY 평면(G17) 원호의 중심. z 는 적어도 쓰지 않는다.</xs:documentation>
+    </xs:annotation>
+    <xs:all>
+      <xs:element name="x" type="RealType"/>
+      <xs:element name="y" type="RealType"/>
+      <xs:element name="z" type="RealType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="cartesian_point"/>
+  </xs:complexType>
+  <xs:complexType name="DirectionType">
+    <xs:all>
+      <xs:element name="x" type="RealType"/>
+      <xs:element name="y" type="RealType"/>
+      <xs:element name="z" type="RealType"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="direction"/>
+  </xs:complexType>
+  <xs:complexType name="PlacementType">
+    <xs:all>
+      <xs:element name="location" type="PointType"/>
+      <xs:element name="axis" type="DirectionType" minOccurs="0"/>
+      <xs:element name="ref_direction" type="DirectionType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="axis2_placement_3d"/>
+  </xs:complexType>
+  <xs:complexType name="RangeType">
+    <xs:attribute name="min" type="RealType" use="required"/>
+    <xs:attribute name="max" type="RealType" use="required"/>
+  </xs:complexType>
+  <xs:complexType name="NcReferenceType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">NC 파일의 줄 번호 (첫 줄이 1, 주석 · 빈 줄 포함). 한 줄이면 같은 번호를 두 번 적는다.</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="line_start" type="PositiveIntType" use="required"/>
+    <xs:attribute name="line_end" type="PositiveIntType" use="required"/>
+  </xs:complexType>
+
+  <!-- ===================================================================== -->
+  <!-- 3. 소재                                                                -->
+  <!-- ===================================================================== -->
+
+  <xs:complexType name="WorkpieceType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="project_code" type="Name50Type" minOccurs="0"/>
+      <xs:element name="part_name" type="Name100Type" minOccurs="0"/>
+      <xs:element name="coordinate_mode" type="CoordinateModeType" minOccurs="0"/>
+      <xs:element name="its_boundary_geometry" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">소재 크기. 모르면 이 태그를 통째로 뺀다.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:all>
+            <xs:element name="stock_origin" type="StockOriginType" minOccurs="0"/>
+            <xs:element name="x" type="PositiveRealType"/>
+            <xs:element name="y" type="PositiveRealType"/>
+            <xs:element name="z" type="PositiveRealType"/>
+          </xs:all>
+          <xs:attribute name="type" use="required">
+            <xs:simpleType>
+              <xs:restriction base="xs:token">
+                <xs:enumeration value="block"/>
+              </xs:restriction>
+            </xs:simpleType>
+          </xs:attribute>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="its_material" minOccurs="0">
+        <xs:complexType>
+          <xs:all>
+            <xs:element name="standard_identifier" type="Name50Type" minOccurs="0"/>
+            <xs:element name="material_identifier" type="Name50Type" minOccurs="0"/>
+            <xs:element name="density" type="PositiveRealType" minOccurs="0"/>
+          </xs:all>
+          <xs:attribute name="type" type="xs:token" fixed="material"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="global_tolerance" type="NonNegativeRealType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="workpiece"/>
+  </xs:complexType>
+
+  <!-- ===================================================================== -->
+  <!-- 4. 가공 형상                                                            -->
+  <!-- ===================================================================== -->
+
+  <xs:complexType name="WallsType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">형상 네 옆이 벽인지 소재 밖으로 열렸는지. left · right 는 길이 방향의 양옆, start · end 는 양 끝.</xs:documentation>
+    </xs:annotation>
+    <xs:attribute name="left" type="WallOrOpenType" use="required"/>
+    <xs:attribute name="right" type="WallOrOpenType" use="required"/>
+    <xs:attribute name="start" type="WallOrOpenType" use="required"/>
+    <xs:attribute name="end" type="WallOrOpenType" use="required"/>
+  </xs:complexType>
+
+  <xs:simpleType name="SlotEndsType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">슬롯 양 끝(시작 끝 · 마침 끝). "open wall" 처럼 두 낱말로 적는 것이 기본이고 시스템은 이 꼴로 내보낸다. through = "open open", blind = "open wall", closed = "wall wall" 의 줄임말이다.</xs:documentation>
+    </xs:annotation>
+    <xs:union>
+      <xs:simpleType>
+        <xs:restriction base="xs:token">
+          <xs:enumeration value="through"/>
+          <xs:enumeration value="blind"/>
+          <xs:enumeration value="closed"/>
+        </xs:restriction>
+      </xs:simpleType>
+      <xs:simpleType>
+        <xs:restriction>
+          <xs:simpleType>
+            <xs:list itemType="WallOrOpenType"/>
+          </xs:simpleType>
+          <xs:length value="2"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:union>
+  </xs:simpleType>
+
+  <!-- 4.1 면적을 깎는 형상: 폭 · 길이 · 깊이가 필수다 (모르면 unclassified_feature 로 적는다) -->
+  <xs:complexType name="AreaFeatureType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="feature_no" type="PositiveIntType" minOccurs="0"/>
+      <xs:element name="feature_placement" type="PlacementType" minOccurs="0"/>
+      <xs:element name="width" type="NonNegativeRealType"/>
+      <xs:element name="length" type="NonNegativeRealType"/>
+      <xs:element name="depth" type="NonNegativeRealType"/>
+      <xs:element name="floor_z" type="RealType" minOccurs="0"/>
+      <xs:element name="x_range" type="RangeType" minOccurs="0"/>
+      <xs:element name="y_range" type="RangeType" minOccurs="0"/>
+      <xs:element name="area" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="axis_deg" type="RealType" minOccurs="0"/>
+      <xs:element name="walls" type="WallsType" minOccurs="0"/>
+      <xs:element name="basis" type="xs:string" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="SlotFeatureType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="feature_no" type="PositiveIntType" minOccurs="0"/>
+      <xs:element name="feature_placement" type="PlacementType" minOccurs="0"/>
+      <xs:element name="width" type="NonNegativeRealType"/>
+      <xs:element name="length" type="NonNegativeRealType"/>
+      <xs:element name="depth" type="NonNegativeRealType"/>
+      <xs:element name="ends" type="SlotEndsType" minOccurs="0"/>
+      <xs:element name="floor_z" type="RealType" minOccurs="0"/>
+      <xs:element name="x_range" type="RangeType" minOccurs="0"/>
+      <xs:element name="y_range" type="RangeType" minOccurs="0"/>
+      <xs:element name="area" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="axis_deg" type="RealType" minOccurs="0"/>
+      <xs:element name="walls" type="WallsType" minOccurs="0"/>
+      <xs:element name="basis" type="xs:string" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="slot"/>
+  </xs:complexType>
+
+  <!-- 4.2 구멍: 드릴링 패턴(hole_count · positions)과 밀링으로 판 원형 포켓을 함께 쓴다 -->
+  <xs:complexType name="RoundHoleFeatureType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="feature_no" type="PositiveIntType" minOccurs="0"/>
+      <xs:element name="feature_placement" type="PlacementType" minOccurs="0"/>
+      <xs:element name="diameter" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="depth" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="hole_count" type="CountType" minOccurs="0"/>
+      <xs:element name="positions" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">구멍 중심 (mm). 구멍이 많으면 앞의 일부만 적을 수 있으므로 개수는 hole_count 로 본다.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="position" minOccurs="0" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:attribute name="x" type="RealType" use="required"/>
+                <xs:attribute name="y" type="RealType" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="bottom" minOccurs="0">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="through"/>
+            <xs:enumeration value="blind"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="floor_z" type="RealType" minOccurs="0"/>
+      <xs:element name="x_range" type="RangeType" minOccurs="0"/>
+      <xs:element name="y_range" type="RangeType" minOccurs="0"/>
+      <xs:element name="area" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="walls" type="WallsType" minOccurs="0"/>
+      <xs:element name="basis" type="xs:string" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="round_hole"/>
+  </xs:complexType>
+
+  <!-- 4.3 형상 종류를 정할 수 없을 때 (예: 소재 크기를 몰라 NC 파서가 분류하지 못한 스텝). 아는 값만 적는다 -->
+  <xs:complexType name="UnclassifiedFeatureType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="feature_no" type="PositiveIntType" minOccurs="0"/>
+      <xs:element name="feature_placement" type="PlacementType" minOccurs="0"/>
+      <xs:element name="width" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="length" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="depth" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="diameter" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="floor_z" type="RealType" minOccurs="0"/>
+      <xs:element name="x_range" type="RangeType" minOccurs="0"/>
+      <xs:element name="y_range" type="RangeType" minOccurs="0"/>
+      <xs:element name="area" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="axis_deg" type="RealType" minOccurs="0"/>
+      <xs:element name="walls" type="WallsType" minOccurs="0"/>
+      <xs:element name="basis" type="xs:string" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="unclassified_feature"/>
+  </xs:complexType>
+
+  <xs:complexType name="FeaturesType">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="slot" type="SlotFeatureType"/>
+      <xs:element name="step">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="AreaFeatureType">
+              <xs:attribute name="type" type="xs:token" fixed="step"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="planar_face">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="AreaFeatureType">
+              <xs:attribute name="type" type="xs:token" fixed="planar_face"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="closed_pocket">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="AreaFeatureType">
+              <xs:attribute name="type" type="xs:token" fixed="closed_pocket"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="open_pocket">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="AreaFeatureType">
+              <xs:attribute name="type" type="xs:token" fixed="open_pocket"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="round_hole" type="RoundHoleFeatureType"/>
+      <xs:element name="unclassified_feature" type="UnclassifiedFeatureType"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <!-- ===================================================================== -->
+  <!-- 5. 가공 공정                                                            -->
+  <!-- ===================================================================== -->
+
+  <xs:complexType name="ToolReferenceType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">쓸 공구. 매거진 번호(tool_num)만 있어도 된다 (제원은 공구 마스터에서 온다). 공구 요소를 적으면 계획 공구로 보존해 실제 공구와 비교한다. 태그 순서는 its_id, tool_num, offset_num, 공구 요소로 정해져 있다.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="its_id" type="IdType" minOccurs="0"/>
+      <xs:element name="tool_num" type="CountType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">T번호 → workingstep.tool_number · xml_tool_code. 모르면 뺀다 (DB 에는 0 · NULL).</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="offset_num" type="CountType" minOccurs="0"/>
+      <xs:group ref="MillingToolChoiceGroup" minOccurs="0"/>
+    </xs:sequence>
+    <xs:attribute name="type" type="xs:token" fixed="milling_tool_reference"/>
+  </xs:complexType>
+
+  <xs:complexType name="MillingTechnologyType">
+    <xs:all>
+      <xs:element name="spindle_speed" minOccurs="0">
+        <xs:complexType>
+          <xs:all>
+            <xs:element name="rot_speed" type="NonNegativeRealType">
+              <xs:annotation>
+                <xs:documentation xml:lang="ko">주축 회전수 (rpm) → workingstep.spindle_speed</xs:documentation>
+              </xs:annotation>
+            </xs:element>
+          </xs:all>
+          <xs:attribute name="type" type="xs:token" fixed="const_spindle_speed"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="feed_rate" type="NonNegativeRealType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">이송속도 (mm/min) → workingstep.feed_rate</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="feedrate_reference" minOccurs="0">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="tcp"/>
+            <xs:enumeration value="ccp"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="milling_technology"/>
+  </xs:complexType>
+
+  <xs:complexType name="MillingMachineFunctionsType">
+    <xs:all>
+      <xs:element name="coolant" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="through_spindle_coolant" type="xs:boolean" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="milling_machine_function"/>
+  </xs:complexType>
+
+  <xs:complexType name="MachiningStrategyType">
+    <xs:all>
+      <xs:element name="axial_cutting_depth" type="NonNegativeRealType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">축방향 절입 ap (mm) → workingstep.depth_of_cut</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="radial_cutting_depth" type="NonNegativeRealType" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">반경 절입 ae (mm) → workingstep.radial_cutting_depth</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="overlap" type="RatioType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type">
+      <xs:annotation>
+        <xs:documentation xml:lang="ko">가공 전략 → workingstep.strategy. 드릴링처럼 전략이 없으면 뺀다.</xs:documentation>
+      </xs:annotation>
+      <xs:simpleType>
+        <xs:restriction base="xs:token">
+          <xs:enumeration value="unidirectional"/>
+          <xs:enumeration value="bidirectional"/>
+          <xs:enumeration value="contour"/>
+          <xs:enumeration value="helical"/>
+          <xs:enumeration value="circular"/>
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="MachiningOperationType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="retract_plane" type="RealType" minOccurs="0"/>
+      <xs:element name="tool_reference" type="ToolReferenceType"/>
+      <xs:element name="technology" type="MillingTechnologyType" minOccurs="0"/>
+      <xs:element name="machine_functions" type="MillingMachineFunctionsType" minOccurs="0"/>
+      <xs:element name="its_machining_strategy" type="MachiningStrategyType" minOccurs="0"/>
+      <xs:element name="allowance_side" type="RealType" minOccurs="0"/>
+      <xs:element name="allowance_bottom" type="RealType" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:complexType name="UnclassifiedOperationType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">ISO 14649-11 공정으로 정할 수 없는 스텝 (절삭 없이 호출만 된 공구, 소재 크기를 몰라 분류하지 못한 밀링). 사람이 적어 둔 공정 이름은 operation_label 에 남긴다.</xs:documentation>
+    </xs:annotation>
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="operation_label" type="Name50Type" minOccurs="0"/>
+      <xs:element name="retract_plane" type="RealType" minOccurs="0"/>
+      <xs:element name="tool_reference" type="ToolReferenceType"/>
+      <xs:element name="technology" type="MillingTechnologyType" minOccurs="0"/>
+      <xs:element name="machine_functions" type="MillingMachineFunctionsType" minOccurs="0"/>
+      <xs:element name="its_machining_strategy" type="MachiningStrategyType" minOccurs="0"/>
+      <xs:element name="allowance_side" type="RealType" minOccurs="0"/>
+      <xs:element name="allowance_bottom" type="RealType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="unclassified_operation"/>
+  </xs:complexType>
+
+  <xs:complexType name="OperationsType">
+    <xs:choice maxOccurs="unbounded">
+      <!-- 5.1 밀링 -->
+      <xs:element name="plane_rough_milling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="plane_rough_milling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="plane_finish_milling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="plane_finish_milling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="side_rough_milling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="side_rough_milling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="side_finish_milling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="side_finish_milling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="bottom_and_side_rough_milling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="bottom_and_side_rough_milling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="bottom_and_side_finish_milling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="bottom_and_side_finish_milling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <!-- 5.2 구멍 가공 -->
+      <xs:element name="drilling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="drilling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="center_drilling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="center_drilling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="counter_sinking">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="counter_sinking"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="multistep_drilling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="multistep_drilling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="boring">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="boring"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="reaming">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="reaming"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="back_boring">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="back_boring"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="tapping">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="tapping"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="thread_drilling">
+        <xs:complexType>
+          <xs:complexContent>
+            <xs:extension base="MachiningOperationType">
+              <xs:attribute name="type" type="xs:token" fixed="thread_drilling"/>
+            </xs:extension>
+          </xs:complexContent>
+        </xs:complexType>
+      </xs:element>
+      <!-- 5.3 종류를 정할 수 없는 공정 -->
+      <xs:element name="unclassified_operation" type="UnclassifiedOperationType"/>
+    </xs:choice>
+  </xs:complexType>
+
+  <!-- ===================================================================== -->
+  <!-- 6. 작업 계획                                                            -->
+  <!-- ===================================================================== -->
+
+  <!-- 6.1 이동. its_type 은 ISO 14649-10 toolpath_type 의 값이고, 절삭 이동은 contact 다 -->
+  <xs:simpleType name="NonCuttingMoveKindType">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="approach"/>
+      <xs:enumeration value="lift"/>
+      <xs:enumeration value="connect"/>
+      <xs:enumeration value="non_contact"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="MoveKindType">
+    <xs:restriction base="xs:token">
+      <xs:enumeration value="approach"/>
+      <xs:enumeration value="lift"/>
+      <xs:enumeration value="connect"/>
+      <xs:enumeration value="non_contact"/>
+      <xs:enumeration value="contact"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:complexType name="MovesType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">이동 좌표 목록 (적은 순서 = 실행 순서). 각 이동은 앞 이동의 끝에서 시작한다. 원문(stepnc_xml_content)에만 남고 workingstep 의 toolpaths · spec_xml 에는 넣지 않는다.</xs:documentation>
+    </xs:annotation>
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="rapid_move">
+        <xs:complexType>
+          <xs:all>
+            <xs:element name="end_point" type="PointType"/>
+            <xs:element name="its_type" type="NonCuttingMoveKindType"/>
+          </xs:all>
+          <xs:attribute name="type" type="xs:token" fixed="rapid_move"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="linear_move">
+        <xs:complexType>
+          <xs:all>
+            <xs:element name="end_point" type="PointType"/>
+            <xs:element name="its_type" type="MoveKindType"/>
+            <xs:element name="feed_rate" type="NonNegativeRealType" minOccurs="0"/>
+          </xs:all>
+          <xs:attribute name="type" type="xs:token" fixed="linear_move"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="circular_move">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">XY 평면(G17) 원호. 끝점의 z 가 시작점과 다르면 헬리컬이다. radius 는 180도 이하의 호로 읽으므로, 그보다 긴 호와 한 바퀴(시작 = 끝)는 center 로 적는다.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="end_point" type="PointType"/>
+            <xs:element name="its_type" type="MoveKindType"/>
+            <xs:element name="feed_rate" type="NonNegativeRealType" minOccurs="0"/>
+            <xs:choice>
+              <xs:element name="center" type="ArcCenterType"/>
+              <xs:element name="radius" type="PositiveRealType"/>
+            </xs:choice>
+            <xs:element name="rotation">
+              <xs:simpleType>
+                <xs:restriction base="xs:token">
+                  <xs:enumeration value="cw"/>
+                  <xs:enumeration value="ccw"/>
+                </xs:restriction>
+              </xs:simpleType>
+            </xs:element>
+          </xs:sequence>
+          <xs:attribute name="type" type="xs:token" fixed="circular_move"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:choice>
+  </xs:complexType>
+
+  <!-- 6.2 패스 하나. its_id · moves 를 뺀 아홉 항목이 workingstep.toolpaths JSON 의 아홉 키다 -->
+  <xs:complexType name="ToolpathType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType" minOccurs="0"/>
+      <xs:element name="nc_reference" type="NcReferenceType" minOccurs="0"/>
+      <xs:element name="start_position" type="PositionType" minOccurs="0"/>
+      <xs:element name="end_position" type="PositionType" minOccurs="0"/>
+      <xs:element name="z" type="RealType" minOccurs="0"/>
+      <xs:element name="stage" minOccurs="0">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="rough"/>
+            <xs:enumeration value="finish"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="ap" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="ae" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="length" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="volume" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="moves" type="MovesType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="toolpath"/>
+  </xs:complexType>
+  <xs:complexType name="ToolpathListType">
+    <xs:sequence>
+      <xs:element name="its_list">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="toolpath" type="ToolpathType" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="type" type="xs:token" fixed="toolpath_list"/>
+  </xs:complexType>
+
+  <xs:complexType name="SetupType">
+    <xs:all>
+      <xs:element name="name" type="Name50Type" minOccurs="0"/>
+      <xs:element name="work_offset" type="Name20Type" minOccurs="0"/>
+      <xs:element name="safe_z" type="RealType" minOccurs="0"/>
+      <xs:element name="approach_dir" minOccurs="0">
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="+X"/>
+            <xs:enumeration value="-X"/>
+            <xs:enumeration value="+Y"/>
+            <xs:enumeration value="-Y"/>
+            <xs:enumeration value="+Z"/>
+            <xs:enumeration value="-Z"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:element>
+      <xs:element name="setup_number" type="PositiveIntType" minOccurs="0"/>
+      <xs:element name="clamp_note" type="xs:string" minOccurs="0"/>
+      <xs:element name="coordinate_mode" type="CoordinateModeType" minOccurs="0"/>
+      <xs:element name="stock_origin" type="StockOriginType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="setup_spec"/>
+  </xs:complexType>
+
+  <!-- 6.3 워킹스텝. pass_count 부터 its_toolpath 까지는 적지 않아도 되고, 적힌 값이 툴패스에서 계산한 값보다 우선한다 -->
+  <xs:complexType name="WorkingstepType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="order" type="PositiveIntType"/>
+      <xs:element name="step_name" type="Name100Type" minOccurs="0"/>
+      <xs:element name="feature_refs">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">가공할 형상의 its_id. 형상이 없는 스텝(호출만 된 공구)은 빈 태그로 둔다.</xs:documentation>
+        </xs:annotation>
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="str" type="IdType" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="operation_ref" type="IdType"/>
+      <xs:element name="setup" type="SetupType" minOccurs="0"/>
+      <xs:element name="note" type="xs:string" minOccurs="0"/>
+      <xs:element name="nc_reference" type="NcReferenceType" minOccurs="0"/>
+      <xs:element name="pass_count" type="CountType" minOccurs="0"/>
+      <xs:element name="start_position" type="PositionType" minOccurs="0"/>
+      <xs:element name="end_position" type="PositionType" minOccurs="0"/>
+      <xs:element name="cutting_distance" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="removed_volume" type="NonNegativeRealType" minOccurs="0"/>
+      <xs:element name="its_toolpath" type="ToolpathListType" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="working_step"/>
+  </xs:complexType>
+
+  <xs:complexType name="WorkPlanType">
+    <xs:all>
+      <xs:element name="its_id" type="IdType"/>
+      <xs:element name="program_code" type="Name50Type" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">NC 프로그램 이름 (예: O0911) → workplan.program_code. 없으면 its_id 를 쓴다.</xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="plan_name" type="Name50Type" minOccurs="0"/>
+      <xs:element name="plan_type" type="Name20Type" minOccurs="0"/>
+      <xs:element name="setup_number" type="PositiveIntType" minOccurs="0"/>
+      <xs:element name="version" type="Name20Type" minOccurs="0"/>
+      <xs:element name="workingsteps">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="working_step" type="WorkingstepType" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:all>
+    <xs:attribute name="type" type="xs:token" fixed="work_plan"/>
+  </xs:complexType>
+
+  <!-- ===================================================================== -->
+  <!-- 7. 루트                                                                -->
+  <!-- ===================================================================== -->
+
+  <xs:element name="step_nc_plan">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">밀링 공정계획. 파일 하나 = work_plan 하나 = workplan 한 행.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:all>
+        <xs:element name="workpiece" type="WorkpieceType"/>
+        <xs:element name="features" type="FeaturesType"/>
+        <xs:element name="operations" type="OperationsType"/>
+        <xs:element name="work_plans">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="work_plan" type="WorkPlanType"/>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+      </xs:all>
+      <xs:attribute name="schema_version" type="xs:token" use="required" fixed="1.0"/>
+      <xs:attribute name="standard" type="xs:token" use="required" fixed="ISO-14649-11"/>
+      <xs:attribute name="process_type" type="xs:token" use="required" fixed="milling"/>
+      <xs:attribute name="side">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">가공하는 소재 면. 루트 태그 이름에 방향을 넣지 않고 여기에 적는다.</xs:documentation>
+        </xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="TOP"/>
+            <xs:enumeration value="BOTTOM"/>
+            <xs:enumeration value="FRONT"/>
+            <xs:enumeration value="BACK"/>
+            <xs:enumeration value="LEFT"/>
+            <xs:enumeration value="RIGHT"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="generated_from">
+        <xs:annotation>
+          <xs:documentation xml:lang="ko">시스템이 NC 기반 Workplan 에서 만들어 내보낸 XML 표시. 이 속성이 있는 파일은 계획으로 다시 적재하지 않는다.</xs:documentation>
+        </xs:annotation>
+        <xs:simpleType>
+          <xs:restriction base="xs:token">
+            <xs:enumeration value="NC"/>
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
+    </xs:complexType>
+
+    <xs:key name="FeatureId">
+      <xs:selector xpath="features/*"/>
+      <xs:field xpath="its_id"/>
+    </xs:key>
+    <xs:key name="OperationId">
+      <xs:selector xpath="operations/*"/>
+      <xs:field xpath="its_id"/>
+    </xs:key>
+    <xs:unique name="FeatureNumber">
+      <xs:selector xpath="features/*"/>
+      <xs:field xpath="feature_no"/>
+    </xs:unique>
+    <xs:unique name="WorkingstepId">
+      <xs:selector xpath="work_plans/work_plan/workingsteps/working_step"/>
+      <xs:field xpath="its_id"/>
+    </xs:unique>
+    <xs:unique name="WorkingstepOrder">
+      <xs:selector xpath="work_plans/work_plan/workingsteps/working_step"/>
+      <xs:field xpath="order"/>
+    </xs:unique>
+    <xs:keyref name="FeatureReference" refer="FeatureId">
+      <xs:selector xpath="work_plans/work_plan/workingsteps/working_step/feature_refs/str"/>
+      <xs:field xpath="."/>
+    </xs:keyref>
+    <xs:keyref name="OperationReference" refer="OperationId">
+      <xs:selector xpath="work_plans/work_plan/workingsteps/working_step"/>
+      <xs:field xpath="operation_ref"/>
+    </xs:keyref>
+  </xs:element>
+
+</xs:schema>
