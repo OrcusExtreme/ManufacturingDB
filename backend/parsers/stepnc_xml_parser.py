@@ -6,7 +6,11 @@
   읽기         read_plan                      파일 내용 → StepNcPlan. 검사까지 하고 DB 는 보지 않는다
                load_plan                      파일 → DB. 틀린 파일이면 StepNcPlanError 이고 DB 는 그대로다
                parse_stepnc_xml               수집기용. load_plan 을 부르고 결과를 화면에 적는다
+               foresee_plan                   넣기 전에 어떻게 될지 (새 계획 · 이미 있음 · 수정본). DB 를 바꾸지 않는다
+               put_plan_in_job                Job 폴더에 이 Job 이 따를 계획 파일을 하나만 둔다
   적기         export_workplan_to_stepnc_xml  Workplan → XML. 공정계획은 저장한 원문 그대로, NC 는 새로 만든다
+               export_file                    위와 같고, 내려받을 파일 이름과 출처까지 준다
+  보기         toolpath_moves                 워킹스텝 하나의 이동 좌표 (화면의 툴패스 그림)
 
 공정계획으로 만든 Workplan(plan_source='STEPNC_XML')의 세 가지 규칙:
   1. 신원은 (부품, 프로그램, 'XML:<정규형 해시>') 이고 바뀌지 않는다. 내용이 같은 파일은 어디로 들어와도 같은 행이고,
@@ -18,6 +22,7 @@ import copy
 import math
 import os
 import re
+import stat
 import threading
 import traceback
 from dataclasses import dataclass, field
@@ -450,6 +455,69 @@ def _sum_of(paths, key, digits):
     return round(sum(known), digits) if known else None
 
 
+_ARC_STEP = math.radians(5)            # 원호를 그릴 때 직선 하나가 도는 각
+
+
+def _arc_points(move, start, end):
+    """원호 이동을 짧은 직선들로 나눈 점 목록 (시작점은 빼고 끝점까지). 그릴 수 없는 원호면 끝점 하나다. _move_length 와 같은 호다."""
+    clockwise = _token(move, "rotation") == "cw"
+    center = move.find("center")
+    if center is not None:
+        cx, cy = _number(center, "x"), _number(center, "y")
+    else:                                                    # radius 는 180도 이하의 호다. 중심은 진행 방향의 왼쪽(ccw)이나 오른쪽(cw)
+        dx, dy = end["X"] - start["X"], end["Y"] - start["Y"]
+        chord, radius = math.hypot(dx, dy), _number(move, "radius")
+        if not chord:
+            return [end]
+        height = math.sqrt(max(radius ** 2 - chord ** 2 / 4, 0.0)) * (-1 if clockwise else 1)
+        cx = (start["X"] + end["X"]) / 2 - dy / chord * height
+        cy = (start["Y"] + end["Y"]) / 2 + dx / chord * height
+    ax, ay, bx, by = start["X"] - cx, start["Y"] - cy, end["X"] - cx, end["Y"] - cy
+    turn = math.atan2(ax * by - ay * bx, ax * bx + ay * by) * (-1 if clockwise else 1)
+    if turn <= 1e-9:                                         # 시작과 끝이 같으면 한 바퀴다
+        turn += 2 * math.pi
+    count = max(1, math.ceil(turn / _ARC_STEP - 1e-9))
+    first, r0, r1 = math.atan2(ay, ax), math.hypot(ax, ay), math.hypot(bx, by)
+    points = []
+    for i in range(1, count):
+        share = i / count
+        angle, r = first + turn * share * (-1 if clockwise else 1), r0 + (r1 - r0) * share
+        points.append({"X": cx + r * math.cos(angle), "Y": cy + r * math.sin(angle),
+                       "Z": start["Z"] + (end["Z"] - start["Z"]) * share})
+    return [*points, end]
+
+
+def toolpath_moves(source, plan_step_id):
+    """공정계획 원문에서 워킹스텝 하나의 이동 좌표를 꺼낸다. [(패스 순번, its_type, [(x, y, z), ...]), ...]
+
+    이동 좌표(<moves>)는 DB 의 컬럼에 없고 원문에만 있다. 이동 하나는 시작점부터 끝점까지이고, 원호는 짧은 직선으로
+    나눈다. 시작점을 모르는 첫 이동은 뺀다 (steps_from_plan 과 같이, 공구를 바꾸면 앞 스텝에서 이어지지 않는다).
+    """
+    root = read_xml(read_limited(source, PLAN_MAX_BYTES), remove_blank_text=True)
+    operations = {_token(operation, "its_id"): operation for operation in _elements(root.find("operations"))}
+    here = last_tool = None
+    for ws in sorted(root.iter("working_step"), key=lambda ws: _integer(ws, "order")):
+        tool_number = _integer(operations[_token(ws, "operation_ref")], "tool_reference/tool_num")
+        if tool_number != last_tool:
+            here = None
+        last_tool = tool_number
+        passes = _elements(ws.find("its_toolpath/its_list"))
+        wanted, found = _token(ws, "its_id") == plan_step_id, []
+        for number, path in enumerate(passes, start=1):
+            moves = _elements(path.find("moves"))
+            for move in moves:
+                there = _position(move, "end_point")
+                if wanted and here is not None:
+                    points = _arc_points(move, here, there) if move.tag == "circular_move" else [there]
+                    found.append((number, _token(move, "its_type"), [tuple(p[axis] for axis in "XYZ") for p in (here, *points)]))
+                here = there
+            here = here if moves else None
+        here = here if passes else None
+        if wanted:
+            return found
+    return []
+
+
 def _first_known(*values):
     return next((value for value in values if value is not None), None)
 
@@ -638,7 +706,28 @@ class PlanResult:
     outcome: str                           # created(새 계획) / existing(이미 있음) / replaced(같은 자리의 수정본으로 바꿈)
     job_id: int | None = None
     bound: bool = False                    # 이 Job 이 지금 이 계획에 연결돼 있는지
+    job_plan_hash: str | None = None       # 이 Job 이 지금 따르는 계획의 plan_xml_hash (bound 가 아니면 먼저 연결된 계획)
     warnings: list = field(default_factory=list)
+
+
+def _stock_text(stock):
+    return "{0:g} × {1:g} × {2:g} mm ({3})".format(*stock)
+
+
+def stock_difference(part, plan):
+    """부품에 적힌 소재 크기가 계획과 다르면 그 문장, 같거나 어느 한쪽이 모르면 None."""
+    now = part_stock(part)
+    if now is None or plan.stock is None or now == plan.stock:
+        return None
+    return (f"소재 크기가 부품에 적힌 값과 다릅니다: 부품 {_stock_text(now)}, 계획 {_stock_text(plan.stock)}. "
+            "부품의 값을 그대로 둡니다")
+
+
+def material_difference(part, material):
+    """부품의 소재가 계획의 소재(canonical_material 을 거친 이름)와 다르면 그 문장, 같거나 모르면 None."""
+    if material is None or not material_is_known(part.material_code) or material.lower() == part.material_code.lower():
+        return None
+    return f"소재가 부품에 적힌 값과 다릅니다: 부품 {part.material_code}, 계획 {material}. 부품의 값을 그대로 둡니다"
 
 
 def _part_for(db, project_code, part_name):
@@ -654,24 +743,16 @@ def _part_for(db, project_code, part_name):
 
 def _fill_part(db, part, plan, warnings):
     """부품의 빈 칸을 계획의 값으로 채운다. 이미 적힌 값(사람이 넣은 값)은 바꾸지 않고, 다르면 알린다."""
-    if plan.stock is not None:
-        now = part_stock(part)
-        if now is None:
-            set_part_stock(db, part.project_code, part.part_name, *plan.stock)
-            # 소재 크기를 이제 알았으므로, 이 부품의 NC Workplan 형상 분류를 다시 판단한다
-            resync_part_workingsteps(db, part)
-        elif now != plan.stock:
-            text_of = "{0:g} × {1:g} × {2:g} mm ({3})".format
-            warnings.append(f"소재 크기가 부품에 적힌 값과 다릅니다: 부품 {text_of(*now)}, 계획 {text_of(*plan.stock)}. "
-                            "부품의 값을 그대로 둡니다")
+    if plan.stock is not None and part_stock(part) is None:
+        set_part_stock(db, part.project_code, part.part_name, *plan.stock)
+        # 소재 크기를 이제 알았으므로, 이 부품의 NC Workplan 형상 분류를 다시 판단한다
+        resync_part_workingsteps(db, part)
     material = canonical_material(db, plan.material)
     if material and not material_is_known(part.material_code):
         part.material_code = material
-    same_material = material is None or material.lower() == (part.material_code or "").lower()
-    if not same_material:
-        warnings.append(f"소재가 부품에 적힌 값과 다릅니다: 부품 {part.material_code}, 계획 {material}. "
-                        "부품의 값을 그대로 둡니다")
-    if plan.material_standard and not part.material_standard and same_material:
+    other_material = material_difference(part, material)
+    warnings.extend(filter(None, (stock_difference(part, plan), other_material)))
+    if plan.material_standard and not part.material_standard and not other_material:
         part.material_standard = plan.material_standard
     if plan.global_tolerance is not None and part.global_tolerance is None:
         part.global_tolerance = plan.global_tolerance
@@ -702,27 +783,49 @@ def _write_plan(db, workplan, plan):
     db.flush()
 
 
-def _plan_hash_of(path):
-    """파일에 든 계획의 정규형 해시(앞 16자리). 읽을 수 없거나 계획이 아니면 None."""
+def plan_hash_of(source):
+    """계획(파일 경로 또는 바이트열)의 workplan.plan_xml_hash. 읽을 수 없거나 계획이 아니면 None."""
     try:
-        if detect_xml_kind(path) != STEPNC_PLAN:
+        if detect_xml_kind(source) != STEPNC_PLAN:
             return None
-        return canonical_sha256(read_limited(path, PLAN_MAX_BYTES))[:16]
+        return canonical_sha256(read_limited(source, PLAN_MAX_BYTES))[:16]
     except (etree.XMLSyntaxError, ValueError, OSError):
         return None
 
 
+def find_plan_file(folder, plan_xml_hash, skip=None):
+    """폴더(절대경로)에 있는 같은 내용의 계획 파일 이름. 없으면 None. skip 은 보지 않을 파일 이름이다."""
+    if not folder or not os.path.isdir(folder):
+        return None
+    return next((name for name in sorted(os.listdir(folder)) if name.lower().endswith(".xml") and name != skip
+                 and plan_hash_of(os.path.join(folder, name)) == plan_xml_hash), None)
+
+
 def _copy_in(folder, plan_xml_hash, skip=None, vault=False):
     """폴더(원본 기준 상대경로)에 같은 내용의 계획 파일이 있으면 그 상대경로. 원본에 없으면 보관소도 본다."""
+    skip = skip.rsplit("/", 1)[1] if skip and skip.rsplit("/", 1)[0] == folder else None
     for absolute in (get_abs_raw_data_path, *([get_abs_vault_path] if vault else [])):
-        base = absolute(folder)
-        if not base or not os.path.isdir(base):
-            continue
-        for name in sorted(os.listdir(base)):
-            rel = f"{folder}/{name}"
-            if name.lower().endswith(".xml") and rel != skip and _plan_hash_of(os.path.join(base, name)) == plan_xml_hash:
-                return rel
+        name = find_plan_file(absolute(folder), plan_xml_hash, skip)
+        if name:
+            return f"{folder}/{name}"
     return None
+
+
+def _plans_at(db, path):
+    """이 자리의 파일에서 온 공정계획들의 workplan_id 를 찾는 쿼리."""
+    return (db.query(WorkplanFileArchive.workplan_id)
+            .join(Workplan, Workplan.workplan_id == WorkplanFileArchive.workplan_id)
+            .filter(Workplan.plan_source == PLAN_SOURCE_STEPNC, WorkplanFileArchive.stepnc_xml_raw_path == path))
+
+
+def _same_plan(db, part_code, plan):
+    """이 부품에 이미 있는 같은 내용의 계획. 없으면 None."""
+    return (db.query(Workplan).filter(Workplan.part_code == part_code, Workplan.program_code == plan.program_code,
+                                      Workplan.nc_hash == plan.nc_hash).first())
+
+
+def _job_count(db, workplan_id):
+    return db.query(Job).filter(Job.workplan_id == workplan_id).count()
 
 
 def _release_path(db, stale_id, path, replacement, plan):
@@ -734,9 +837,8 @@ def _release_path(db, stale_id, path, replacement, plan):
     stale = db.query(Workplan).filter(Workplan.workplan_id == stale_id).one()
     folders = [source for (source,) in db.query(Job.source_folder).filter(Job.workplan_id == stale_id)
                .order_by(Job.job_id) if source]
-    has_jobs = db.query(Job).filter(Job.workplan_id == stale_id).count() > 0
     sibling = _copy_in(path.rsplit("/", 1)[0], stale.plan_xml_hash, skip=path)
-    if not has_jobs and sibling is None:
+    if not _job_count(db, stale_id) and sibling is None:     # foresee_plan 도 이 조건으로 예고한다
         if replacement is None:
             _write_plan(db, stale, plan)
             return stale
@@ -753,12 +855,8 @@ def _release_path(db, stale_id, path, replacement, plan):
 
 def _store_plan(db, part, plan, path, shared):
     """계획을 Workplan 으로 넣는다 (P4.5 의 표). (Workplan, 결과). shared: 부품 폴더(STEPNC_Plans/)에서 온 파일인지."""
-    workplan = (db.query(Workplan)
-                .filter(Workplan.part_code == part.part_code, Workplan.program_code == plan.program_code,
-                        Workplan.nc_hash == plan.nc_hash).first())
-    stale = (db.query(WorkplanFileArchive.workplan_id)
-             .join(Workplan, Workplan.workplan_id == WorkplanFileArchive.workplan_id)
-             .filter(Workplan.plan_source == PLAN_SOURCE_STEPNC, WorkplanFileArchive.stepnc_xml_raw_path == path))
+    workplan = _same_plan(db, part.part_code, plan)
+    stale = _plans_at(db, path)
     if workplan is not None:
         stale = stale.filter(Workplan.workplan_id != workplan.workplan_id)
     outcome = "existing" if workplan is not None else "created"
@@ -780,6 +878,69 @@ def _store_plan(db, part, plan, path, shared):
     return workplan, outcome
 
 
+@dataclass
+class PlanForecast:
+    """foresee_plan 의 답. outcome 은 load_plan 의 결과(PlanResult.outcome)와 같다."""
+    outcome: str                           # created / existing / replaced
+    workplan_id: int | None = None         # existing · replaced 일 때 그 Workplan
+    dropped: list = field(default_factory=list)        # 이 이름의 파일이 바뀌어 지워지는, 아직 가공하지 않은 계획의 프로그램
+    kept_jobs: int = 0                     # 이 이름의 파일로 등록된 계획을 이미 쓴 Job 수. 그 계획은 그대로 남는다
+    same_program: int = 0                  # 이 부품에 나란히 남는, 프로그램 이름이 같고 내용이 다른 계획의 수
+    in_folder: str | None = None           # 부품 폴더에 이미 있는 같은 내용의 파일 이름. 있으면 새로 쓰지 않는다
+    overwrites: bool = False               # 폴더에 있는, 등록되지 않은 같은 이름의 다른 파일을 덮어쓰는지
+
+
+def foresee_plan(db, plan, project_code, part_name, file_name) -> PlanForecast:
+    """register_plan 을 부르면 어떻게 될지. DB 도 폴더도 바꾸지 않는다 (_store_plan 과 같은 판정이다)."""
+    project_code, part_name = canonical_names(db, project_code, part_name)
+    folder = f"{project_code}/{part_name}/{job_layout.STEPNC_DIR}"
+    in_folder = find_plan_file(get_abs_raw_data_path(folder), plan.plan_xml_hash)
+    path = f"{folder}/{in_folder or file_name}"
+    found = PlanForecast("created", in_folder=in_folder, overwrites=in_folder is None and os.path.exists(get_abs_raw_data_path(path))
+                         and not _plans_at(db, path).count())
+    part_code = db.query(Part.part_code).filter(Part.part_name == part_name).scalar()
+    if part_code is None:
+        return found
+    same = _same_plan(db, part_code, plan)
+    if same is not None:
+        found.outcome, found.workplan_id = "existing", same.workplan_id
+    gone = []
+    for (stale_id,) in _plans_at(db, path).order_by(Workplan.workplan_id).all():
+        stale = db.query(Workplan).filter(Workplan.workplan_id == stale_id).one()
+        if same is not None and stale_id == same.workplan_id:
+            continue
+        jobs = _job_count(db, stale_id)
+        if jobs or _copy_in(folder, stale.plan_xml_hash, skip=path):
+            found.kept_jobs += jobs
+            continue
+        gone.append(stale_id)
+        if found.outcome == "created":
+            found.outcome, found.workplan_id = "replaced", stale_id
+        else:
+            found.dropped.append(stale.program_code)
+    found.same_program = (db.query(Workplan).filter(
+        Workplan.part_code == part_code, Workplan.program_code == plan.program_code, Workplan.nc_hash != plan.nc_hash,
+        Workplan.plan_source == PLAN_SOURCE_STEPNC, Workplan.workplan_id.notin_(gone)).count())
+    return found
+
+
+def register_plan(data, file_name, project_code, part_name) -> PlanResult:
+    """선등록 화면이 부른다. 계획을 부품 폴더(STEPNC_Plans/)에 두고 바로 DB 에 넣는다. 받을 수 없는 파일이면 폴더에도 두지 않는다.
+
+    같은 내용의 파일이 폴더에 있으면 새로 쓰지 않고 그것을 넣는다. 수집기도 이 파일을 읽지만 결과는 같다 (load_plan).
+    """
+    plan = read_plan(data)
+    with database.SessionLocal() as db:
+        project_code, part_name = canonical_names(db, project_code, part_name)
+    folder = get_abs_raw_data_path(f"{project_code}/{part_name}/{job_layout.STEPNC_DIR}")
+    path = os.path.join(folder, find_plan_file(folder, plan.plan_xml_hash) or file_name)
+    if plan_hash_of(path) != plan.plan_xml_hash:
+        os.makedirs(folder, exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(plan.raw)
+    return load_plan(path, project_code=project_code, part_name=part_name)
+
+
 def _bind_job(db, job, workplan, warnings):
     """Job 폴더에서 온 계획을 그 Job 에 연결한다. 연결돼 있으면 True.
 
@@ -794,6 +955,57 @@ def _bind_job(db, job, workplan, warnings):
             return False
     bind_job_to_stepnc_plan(db, job, workplan)
     return True
+
+
+def _shelve_other_plans(source_folder, plan_xml_hash):
+    """보관소의 Job XML/ 에는 그 Job 이 따르는 계획만 남긴다. 다른 계획은 보관소의 부품 폴더(STEPNC_Plans/)로 옮긴다.
+
+    보관소는 원본에서 지운 파일도 갖고 있다. 계획을 다른 이름의 파일로 바꿔 넣은 Job 은 보관소에 계획이 둘이 되고, 그대로
+    되돌려 다시 수집하면 이름이 앞선 쪽에 연결된다. 옮겨 두면 그 계획도 남고 Job 의 연결도 하나로 정해진다.
+    """
+    folder = get_abs_vault_path(f"{source_folder}/{job_layout.XML_DIR}")
+    shelf = get_abs_vault_path(f"{source_folder.rsplit('/', 1)[0]}/{job_layout.STEPNC_DIR}")
+    try:
+        for name in os.listdir(folder) if os.path.isdir(folder) else ():
+            path = os.path.join(folder, name)
+            other = plan_hash_of(path) if name.lower().endswith(".xml") else None
+            if other in (None, plan_xml_hash):
+                continue
+            if find_plan_file(shelf, other):
+                os.chmod(path, stat.S_IWRITE)
+                os.remove(path)
+            else:
+                os.makedirs(shelf, exist_ok=True)
+                os.replace(path, job_layout.free_path(shelf, name))
+    except OSError as e:
+        print(f"    - [경고] 보관소에서 이 Job 이 따르지 않는 공정계획을 치우지 못했습니다: {e}")
+
+
+def put_plan_in_job(source_folder, data, file_name):
+    """Job 폴더의 XML/ 에 이 Job 이 따를 계획 파일을 하나만 둔다. 그 파일의 경로를 돌려준다.
+
+    Job 을 계획에 연결하는 것은 이 파일을 읽은 수집기다 (load_plan). 화면은 DB 에 연결을 직접 적지 않는다. 다른 계획의
+    파일이 있으면 지운다. 두 개가 있으면 먼저 연결된 쪽이 남는다(_bind_job). 아직 수집되지 않은 파일일 수 있어 지우기 전에
+    보관소에 넣는다. 장비 XML 은 건드리지 않는다.
+    """
+    wanted = plan_hash_of(data)
+    if wanted is None:
+        raise ValueError("공정계획 XML 이 아닙니다.")
+    folder = get_abs_raw_data_path(f"{source_folder}/{job_layout.XML_DIR}")
+    os.makedirs(folder, exist_ok=True)
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if name.lower().endswith(".xml") and plan_hash_of(path) not in (None, wanted):
+            if not archive_file(path):
+                raise OSError(f"앞 계획의 파일을 보관소에 넣지 못해 바꾸지 않았습니다: {name}")
+            os.remove(path)
+    same = find_plan_file(folder, wanted)
+    if same:
+        return os.path.join(folder, same)
+    path = job_layout.free_path(folder, file_name)
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
 
 
 def load_plan(file_path, job_id=None, project_code=None, part_name=None, db=None) -> PlanResult:
@@ -823,17 +1035,19 @@ def load_plan(file_path, job_id=None, project_code=None, part_name=None, db=None
         else:
             _fill_part(db, part, plan, told)
         bound = _bind_job(db, job, workplan, told) if job is not None else False
-        result = PlanResult(workplan.workplan_id, outcome, job.job_id if job is not None else None, bound, told)
+        result = PlanResult(workplan.workplan_id, outcome, job.job_id if job is not None else None, bound,
+                            job.workplan.plan_xml_hash if job is not None else None, told)
+        source_folder = job.source_folder if job is not None else None
         db.commit()
-        return result
+        return result, source_folder
 
     own_session, db = db is None, db or database.SessionLocal()
     try:
         try:
-            result = store()
+            result, source_folder = store()
         except (IntegrityError, OperationalError):           # 같은 계획(부품)을 다른 곳에서 막 넣었다. 그것을 보고 다시 한다
             db.rollback()
-            result = store()
+            result, source_folder = store()
     except Exception:
         db.rollback()
         raise
@@ -841,6 +1055,8 @@ def load_plan(file_path, job_id=None, project_code=None, part_name=None, db=None
         if own_session:
             db.close()
     archive_file(file_path)
+    if source_folder:
+        _shelve_other_plans(source_folder, result.job_plan_hash)
     return result
 
 
@@ -1078,3 +1294,35 @@ def export_workplan_to_stepnc_xml(db, workplan_id) -> bytes:
         raise StepNcPlanError(f"Workplan {workplan_id} 을 공정계획 규격으로 적을 수 없습니다.", _shortened(problems))
     etree.indent(root, space="  ")
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8") + b"\n"
+
+
+def plan_file_name(raw_path, program_code):
+    """공정계획 원문의 파일 이름. 원래 이름을 모르면 프로그램 이름으로 짓는다."""
+    return os.path.basename((raw_path or "").replace("\\", "/")) or _safe_name(program_code) + ".xml"
+
+
+def _safe_name(text_):
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", text_ or "").strip(" .") or "plan"
+
+
+@dataclass
+class ExportedPlan:
+    """내려받을 공정계획 XML 하나."""
+    file_name: str
+    plan_source: str                       # STEPNC_XML(원문 그대로) / NC(NC 에서 만든 것)
+    content: bytes
+
+
+def export_file(db, workplan_id) -> ExportedPlan:
+    """Workplan 의 공정계획 XML 을 파일 이름과 함께 준다. 내보낼 수 없으면 StepNcPlanError.
+
+    계획은 원래 파일 이름을 쓰고, NC 로 만든 것은 이름에 _generated_from_NC 를 붙여 사람이 만든 계획과 섞이지 않게 한다.
+    """
+    content = export_workplan_to_stepnc_xml(db, workplan_id)
+    program, source, raw_path = (
+        db.query(Workplan.program_code, Workplan.plan_source, WorkplanFileArchive.stepnc_xml_raw_path)
+        .outerjoin(WorkplanFileArchive, WorkplanFileArchive.workplan_id == Workplan.workplan_id)
+        .filter(Workplan.workplan_id == workplan_id).one())
+    if source == PLAN_SOURCE_STEPNC:
+        return ExportedPlan(plan_file_name(raw_path, program), source, content)
+    return ExportedPlan(f"{_safe_name(re.sub(r'(?i)[.]nc$', '', program or ''))}_generated_from_NC.xml", source, content)

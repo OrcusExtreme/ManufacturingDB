@@ -114,6 +114,22 @@ def _span(values):
     return (min(values), max(values)) if values else None
 
 
+def _steps_by_tool(steps):
+    """워킹스텝들(tool_number · spindle_speed · feed_rate)을 공구 번호로 묶는다. 처음 부른 순서."""
+    collected = {}
+    for step in steps:
+        number = step["tool_number"] if step["tool_number"] is not None else 0
+        info = collected.setdefault(number, {"steps": 0, "spindle": [], "feed": []})
+        info["steps"] += 1
+        if step["spindle_speed"] is not None:
+            info["spindle"].append(step["spindle_speed"])
+        if step["feed_rate"] is not None:
+            info["feed"].append(step["feed_rate"])
+    return {number: {"steps": info["steps"], "spindle": _span(info["spindle"]),
+                     "feed": _span(info["feed"])}
+            for number, info in collected.items()}
+
+
 def tools_called_in_nc(nc_input, tools=None, stock=None):
     """NC 가 부른 공구를 가공 순서대로. {번호: {"steps": 스텝 수, "spindle": (최소, 최대), "feed": (최소, 최대)}}
 
@@ -125,18 +141,17 @@ def tools_called_in_nc(nc_input, tools=None, stock=None):
     """
     from parsers.nc_parser import parse_nc_cutting_conditions
 
-    collected = {}
-    for step in parse_nc_cutting_conditions(nc_input, tools=tools, stock=stock):
-        number = step["tool_number"] if step["tool_number"] is not None else 0
-        info = collected.setdefault(number, {"steps": 0, "spindle": [], "feed": []})
-        info["steps"] += 1
-        if step["spindle_speed"] is not None:
-            info["spindle"].append(step["spindle_speed"])
-        if step["feed_rate"] is not None:
-            info["feed"].append(step["feed_rate"])
-    return {number: {"steps": info["steps"], "spindle": _span(info["spindle"]),
-                     "feed": _span(info["feed"])}
-            for number, info in collected.items()}
+    return _steps_by_tool(parse_nc_cutting_conditions(nc_input, tools=tools, stock=stock))
+
+
+def tools_called_in_plan(steps):
+    """공정계획이 부르는 공구를 가공 순서대로. tools_called_in_nc 와 같은 모양에 계획의 공구 제원("planned")을 더한다.
+
+    steps 는 stepnc_xml_parser.read_plan 이 준 워킹스텝이다. 파일을 저장하기 전의 화면이 쓴다.
+    """
+    planned = _planned((step["tool_number"], step["planned_tool_spec"]) for step in steps
+                       if step["planned_tool_spec"] is not None)
+    return {number: {**info, "planned": planned.get(number, [])} for number, info in _steps_by_tool(steps).items()}
 
 
 def tools_called_in_xml(xml_bytes):
@@ -345,8 +360,11 @@ def planned_tools(conn, job_id):
         WHERE j.job_id = :jid AND w.plan_source = 'STEPNC_XML' AND ws.planned_tool_spec IS NOT NULL
         ORDER BY ws.step_order
     """), {"jid": job_id}).all()
-    if not rows:
-        return {}
+    return _planned(rows)
+
+
+def _planned(rows):
+    """[(T번호, planned_tool_spec), ...] → {T번호: [계획 공구의 칸, ...]}. 같은 제원은 한 번만."""
     from tool_xml import planned_tool
 
     found = {}

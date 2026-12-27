@@ -113,9 +113,14 @@ class MachiningDataHandler(FileSystemEventHandler):
         # 파일이면 파일 이름을 빼고 '그 파일이 들어 있던 폴더'를 기준으로 삼아야 한다.
         # 예전에는 파일 이름을 그대로 한 단계로 세어서, 프로젝트 폴더에 떨어진 파일 하나가
         # 'Part 폴더가 지워졌다'로 해석됐다 (예: Alchemist/desktop.ini -> Part 삭제로 오인).
+        #
+        # Windows 는 폴더가 지워져도 파일이 지워졌다고 알리고, 휴지통으로 보낸 폴더는 그 안의 파일을 따로 알리지 않는다
+        # (watchdog 6). 그래서 Job 폴더를 지우면 부품까지만 알게 되고, 프로젝트 폴더를 지우면 여기에 이름 하나만 온다.
+        # 이때는 그 이름의 프로젝트가 DB 에 있는지 본다.
         if not event.is_directory and rel_parts:
-            rel_parts = rel_parts[:-1]
-            if not rel_parts:
+            if len(rel_parts) > 1:
+                rel_parts = rel_parts[:-1]
+            elif is_tool_master_file(rel_parts[0]):
                 return
 
         # 워커 하나가 모아서 처리한다 (여기서 스레드를 띄우지 않는다)
@@ -144,14 +149,14 @@ class MachiningDataHandler(FileSystemEventHandler):
                 print(f"[자동 복원 에러]: {e}")
 
     def _auto_restore(self, pending_parts):
-        """모아 둔 삭제 대상들을 세션 하나로 판정하고, Job 당 한 번만 복원한다."""
+        """모아 둔 삭제 대상들을 세션 하나로 판정하고, Job 마다 · 공정계획이 있는 부품마다 한 번만 복원한다."""
         from DB.database import SessionLocal
-        from DB.models import Job
-        from recovery_engine import restore_single_job_to_raw_data
+        from recovery_engine import restore_part_stepnc_plans, restore_single_job_to_raw_data
 
         db = SessionLocal()
         try:
             target_jobs = {}
+            plan_parts = set()
             missing_targets = []
             for rel_parts in pending_parts:
                 jobs = self._resolve_deleted_target(db, list(rel_parts))
@@ -160,8 +165,9 @@ class MachiningDataHandler(FileSystemEventHandler):
                         target_jobs[job.job_id] = job
                 elif rel_parts:
                     missing_targets.append('/'.join(rel_parts))
+                plan_parts.update(self._resolve_deleted_plans(db, list(rel_parts)))
 
-            if not target_jobs:
+            if not target_jobs and not plan_parts:
                 for name in sorted(set(missing_targets)):
                     print(f"\n[자동 복원 알림] 삭제 감지된 '{name}'는 DB에 등록된 가공 이력이 없어 복원 대상에서 제외됩니다.")
                 return
@@ -171,18 +177,51 @@ class MachiningDataHandler(FileSystemEventHandler):
                 sf = job.source_folder or f"Job_{job.job_id}"
                 dest_dir = os.path.join(watch_dir, *sf.split('/'))
 
-                # 폴더가 없거나 파일이 유실된 경우 복원
-                if not os.path.exists(dest_dir) or len(os.listdir(dest_dir)) == 0:
+                # 폴더가 없거나 비었으면 복원. processed_parquet 만 있는 것도 지워진 폴더다: 폴더를 지운 직후에 변환기가
+                # 보관소의 TDMS 로 산출물을 다시 만들어 넣으면, 원본이 하나도 없는데 '남아 있는 폴더'로 보인다.
+                if not os.path.exists(dest_dir) or set(os.listdir(dest_dir)) <= {job_layout.PARQUET_DIR}:
                     print(f"\n[자동 복원 트리거] {sf} (Job ID: {job.job_id}) 유실 감지 -> Vault/DB에서 자동 복원을 진행합니다.")
-                    dest, count = restore_single_job_to_raw_data(job.job_id)
+                    try:
+                        dest, count = restore_single_job_to_raw_data(job.job_id)
+                    except Exception as e:      # 한 Job 이 실패해도 나머지는 되돌린다
+                        print(f"[자동 복원 에러] {sf}: {e}")
+                        continue
                     if count > 0:
                         print(f"[자동 복원 완료] {sf}에 총 {count}개의 파일이 복구되었습니다.\n")
                         if os.path.exists(dest_dir):
                             for root_d, _, files in os.walk(dest_dir):
                                 for f in files:
                                     self._mark_processed(os.path.normpath(os.path.join(root_d, f)))
+
+            for part_code in sorted(plan_parts):
+                try:
+                    restored = restore_part_stepnc_plans(part_code)
+                except Exception as e:
+                    print(f"[자동 복원 에러] 공정계획(부품 {part_code}): {e}")
+                    continue
+                for path in restored:
+                    self._mark_processed(os.path.normpath(path))
+                    rel = os.path.relpath(path, watch_dir).replace(os.sep, '/')
+                    print(f"\n[자동 복원 완료] DB에 등록된 공정계획이라 되돌렸습니다: {rel}")
         finally:
             db.close()
+
+    def _resolve_deleted_plans(self, db, rel_parts):
+        """지워진 경로에 공정계획 파일(STEPNC_Plans/)이 있었을 수 있는 부품들의 번호.
+
+        계획은 Job 이 없어도 있을 수 있어 Job 으로는 찾지 못한다. 실제로 없어졌는지는 restore_part_stepnc_plans 가 본다.
+        """
+        from DB.models import Workplan, WorkplanFileArchive
+        from job_manager import PLAN_SOURCE_STEPNC
+
+        if len(rel_parts) > 2 and not job_layout.is_stepnc_dir(rel_parts[2]):
+            return []
+        plans = (db.query(Workplan.part_code).join(WorkplanFileArchive, WorkplanFileArchive.workplan_id == Workplan.workplan_id)
+                 .filter(Workplan.plan_source == PLAN_SOURCE_STEPNC))
+        if rel_parts:
+            prefix = '/'.join(rel_parts[:2]) + '/'
+            plans = plans.filter(WorkplanFileArchive.stepnc_xml_raw_path.startswith(prefix, autoescape=True))
+        return [part_code for (part_code,) in plans.distinct()]
 
     def _resolve_deleted_target(self, db, rel_parts):
         """지워진 경로가 어떤 Job 들에 해당하는지 찾는다 (경로 깊이로 단계 판정)."""
@@ -214,6 +253,7 @@ class MachiningDataHandler(FileSystemEventHandler):
                 prefix = f"{rel_parts[0]}/{rel_parts[1]}/"
                 target_jobs = db.query(Job).filter(Job.source_folder.like(f"{prefix}%")).all()
             else:
+                # STEPNC_Plans 는 Job 폴더가 아니라 여기서 아무 Job 도 나오지 않는다 (_resolve_deleted_plans 가 맡는다).
                 # 폴더 번호로 job_id 를 찾지 않는다. 둘은 다를 수 있어서 지우지 않은 다른 폴더의 Job 이 함께 잡혔다.
                 sf = f"{rel_parts[0]}/{rel_parts[1]}/{rel_parts[2]}"
                 target_jobs = db.query(Job).filter(Job.source_folder == sf).all()

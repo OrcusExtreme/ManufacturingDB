@@ -1,7 +1,11 @@
 import datetime
 import decimal
 from typing import Any, Dict, List, Optional, Set
+from urllib.parse import quote
 
+from sqlalchemy.orm import object_session
+
+from DB.models import WorkplanFileArchive
 from natural_sort import natural_sorted
 
 # 보안상 외부 API 응답에서 무조건 제외해야 하는 컬럼명
@@ -56,6 +60,11 @@ def model_to_dict(
         result[col_name] = serialize_val(val)
     return result
 
+def attachment(file_name: str) -> str:
+    """내려받을 파일 이름을 적은 Content-Disposition. 한글 이름은 RFC 5987 로 적는다 (헤더에는 라틴 문자만 들어간다)."""
+    plain = "".join(c if c.isascii() and c.isprintable() and c not in '"\\' else "_" for c in file_name)
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(file_name, safe='')}"
+
 def job_to_full_dict(job: Any) -> Dict[str, Any]:
     """Job 인스턴스와 이에 연결된 공정, 계측, 품질, 환경 데이터를 계층형 딕셔너리로 통합합니다."""
     data = model_to_dict(job) or {}
@@ -91,7 +100,6 @@ def job_to_full_dict(job: Any) -> Dict[str, Any]:
 
     # 5-1. T번호마다 실제로 쓴 공구 (업로드 때 지정한 공구 > 공구 마스터의 같은 T번호 자동 연결)
     try:
-        from sqlalchemy.orm import object_session
         from tool_assignment import job_tool_rows
         session = object_session(job)
         data["tools"] = job_tool_rows(session.connection(), job.job_id) if session else None
@@ -110,5 +118,12 @@ def job_to_full_dict(job: Any) -> Dict[str, Any]:
         }
     else:
         data["files"] = None
+    # 공정계획(STEP-NC XML)의 원문은 Workplan 에 붙어 있다. 원문은 /workplans/{id}/xml 이 준다
+    # (archive 행을 통째로 읽으면 15MB 까지 되는 NC 원문이 함께 온다)
+    session = object_session(job)
+    plan_sha256 = (session.query(WorkplanFileArchive.stepnc_xml_sha256)
+                   .filter(WorkplanFileArchive.workplan_id == job.workplan_id).scalar()) if session else None
+    if plan_sha256:
+        data["files"] = {**(data["files"] or {}), "stepnc_xml_sha256": plan_sha256}
 
     return data

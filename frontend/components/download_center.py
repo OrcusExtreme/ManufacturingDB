@@ -9,6 +9,7 @@ import job_layout
 
 from .common import RAW_DATA_DIR, load_data
 from natural_sort import natural_sorted  # noqa: E402  (common 이 backend 를 sys.path 에 올린다)
+from vault_layout import is_xml_kind  # noqa: E402
 
 ALL = "(전체)"
 RAW_DIR = RAW_DATA_DIR
@@ -23,14 +24,18 @@ CATEGORY_RULES = [
     ("Parquet 분석 데이터", "ParquetData", lambda p: p.endswith(".parquet")),
     ("CAD 모델", "CADModel", lambda p: p.endswith((".stl", ".stp", ".step"))),
 ]
-ETC_LABEL = "기타 파일"
-CATEGORY_ORDER = [label for label, _slug, _rule in CATEGORY_RULES] + [ETC_LABEL]
+# 공정계획은 장비 XML 과 확장자가 같아 이름으로는 가릴 수 없다. 맨 바깥 태그로 가린다
+PLAN_LABEL, ETC_LABEL = "공정계획 (STEP-NC XML)", "기타 파일"
+CATEGORY_ORDER = [PLAN_LABEL] + [label for label, _slug, _rule in CATEGORY_RULES] + [ETC_LABEL]
 CATEGORY_SLUGS = {label: slug for label, slug, _rule in CATEGORY_RULES}
+CATEGORY_SLUGS[PLAN_LABEL] = "ProcessPlan"
 CATEGORY_SLUGS[ETC_LABEL] = "EtcFiles"
 
 
 def _categorize(path):
     lower = path.lower()
+    if lower.endswith(".xml") and is_xml_kind(path, "step_nc_plan"):
+        return PLAN_LABEL
     for label, _slug, rule in CATEGORY_RULES:
         if rule(lower):
             return label
@@ -84,16 +89,24 @@ def _part_folder(source_folder):
     return os.path.join(RAW_DIR, *segments[:2])
 
 
-def _part_cad_files(scoped):
-    """선택한 부품의 CAD 파일 목록 [(실제 경로, 압축 내 경로)].
+def _temp_file(data, name):
+    """DB 에만 있는 내용을 내려받을 수 있게 임시 파일로 푼다. 경로를 돌려준다."""
+    with tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(name)[1]) as temp:
+        temp.write(data)
+    return temp.name
+
+
+def _part_cad_files(scoped, plans):
+    """선택한 부품의 CAD 파일 목록 [(실제 경로, 압축 내 경로)]. Job 이 없는 부품은 그 부품의 공정계획(plans)으로 찾는다.
 
     원본 폴더(CAD_Files/)를 먼저 보고, 없으면 Vault 경로 -> DB BLOB 순으로 조달한다.
     BLOB 만 남아 있는 경우에는 임시 파일로 풀어 내려받을 수 있게 한다.
     """
-    if scoped.empty:
+    if scoped.empty and plans.empty:
         return []
 
-    source_folder = scoped.iloc[0]['source_folder'] or ""
+    source_folder = (f"{plans.iloc[0]['project_name']}/{plans.iloc[0]['part_name']}" if scoped.empty
+                     else scoped.iloc[0]['source_folder'] or "")
     part_dir = _part_folder(source_folder)
     if part_dir:
         cad_dir = os.path.join(part_dir, job_layout.CAD_DIR)
@@ -111,7 +124,7 @@ def _part_cad_files(scoped):
     from .common import engine
     collected = []
     with engine.connect() as conn:
-        part_code = conn.execute(_text(
+        part_code = int(plans.iloc[0]['part_code']) if scoped.empty else conn.execute(_text(
             "SELECT w.part_code FROM job j JOIN workplan w ON j.workplan_id = w.workplan_id "
             "WHERE j.job_id = :jid"
         ), {"jid": int(scoped.iloc[0]['job_id'])}).scalar()
@@ -131,10 +144,7 @@ def _part_cad_files(scoped):
         if abs_vault:
             collected.append((abs_vault, f"{job_layout.CAD_DIR}/{name}"))
         elif file_content:
-            temp = tempfile.NamedTemporaryFile(delete=False, suffix=os.path.splitext(name)[1])
-            temp.write(file_content)
-            temp.close()
-            collected.append((temp.name, f"{job_layout.CAD_DIR}/{name}"))
+            collected.append((_temp_file(file_content, name), f"{job_layout.CAD_DIR}/{name}"))
     return collected
 
 
@@ -155,6 +165,69 @@ def _job_catalog():
     df['project_name'] = df['project_code'].fillna(folder_parts.str[0]).replace("", pd.NA).fillna("(프로젝트 미지정)")
     df['part_name'] = df['part_name'].fillna(folder_parts.str[1]).replace("", pd.NA).fillna("(Part 미지정)")
     return df
+
+
+@st.cache_data(ttl=60)
+def _plan_catalog():
+    """부품마다 등록된 Workplan. 아직 가공하지 않은(Job 이 없는) 공정계획도 여기 있다."""
+    df = load_data("""
+        SELECT w.workplan_id, w.part_code, w.program_code, w.plan_source, p.project_code AS project_name, p.part_name,
+               COUNT(j.job_id) AS jobs
+        FROM workplan w
+        JOIN part p ON p.part_code = w.part_code
+        LEFT JOIN job j ON j.workplan_id = w.workplan_id
+        GROUP BY w.workplan_id, w.part_code, w.program_code, w.plan_source, p.project_code, p.part_name
+        ORDER BY w.workplan_id
+    """)
+    df['project_name'] = df['project_name'].replace("", pd.NA).fillna("(프로젝트 미지정)")
+    return df
+
+
+def _plan_xml_files(plans):
+    """Workplan 의 공정계획 XML 을 [(실제 경로, 압축 내 경로)] 로. 만들지 못한 것은 [까닭] 에 담는다.
+
+    올린 계획은 원본 그대로이고, NC 로 만든 것은 이름에 _generated_from_NC 가 붙는다 (stepnc_xml_parser.export_file).
+    둘 다 부품의 STEPNC_Plans/ 에 넣는다. ZIP 을 원본 폴더에 그대로 풀어도 계획 폴더에서는 Job 이 생기지 않고, NC 로 만든
+    것은 수집기가 계획으로 받지 않는다.
+    """
+    from DB.database import SessionLocal
+    from parsers.stepnc_xml_parser import StepNcPlanError, export_file
+
+    files, problems = [], []
+    with SessionLocal() as db:
+        for row in plans.to_dict("records"):
+            try:
+                plan = export_file(db, int(row['workplan_id']))
+            except StepNcPlanError as e:
+                problems.append(f"{row['program_code']} (ID {row['workplan_id']}): {e.summary}")
+                continue
+            files.append((_temp_file(plan.content, plan.file_name),
+                          f"{row['project_name']}/{row['part_name']}/{job_layout.STEPNC_DIR}/{plan.file_name}"))
+    return files, problems
+
+
+def _render_extras(plans, key):
+    """함께 넣을 것을 고르는 확인란. 단추를 누를 때 부를 함수를 돌려준다 (누르기 전에는 만들지 않는다)."""
+    registered, from_nc = plans[plans['plan_source'] == 'STEPNC_XML'], plans[plans['plan_source'] != 'STEPNC_XML']
+    with_plans = not registered.empty and st.checkbox(
+        f"공정계획 XML 포함 (STEPNC_Plans/, {len(registered)}개)", value=True, key=f"{key}_plans")
+    with_generated = not from_nc.empty and st.checkbox(
+        f"NC 로 만든 공정계획 XML 포함 (이름에 _generated_from_NC, {len(from_nc)}개)", key=f"{key}_generated")
+    with_tools = st.checkbox("공구 마스터 포함 (공구 마스터.xml)", key=f"{key}_tools")
+
+    def collect():
+        chosen = [frame for frame, wanted in ((registered, with_plans), (from_nc, with_generated)) if wanted]
+        files, problems = _plan_xml_files(pd.concat(chosen)) if chosen else ([], [])
+        if with_tools:
+            from tool_inserter import ToolMasterError, export_tool_master_xml
+            try:
+                files.append((_temp_file(export_tool_master_xml(), ".xml"), "공구 마스터.xml"))
+            except ToolMasterError as e:
+                problems.append(f"공구 마스터: {' '.join([e.summary, *e.problems])}")
+        if problems:
+            st.warning("XML 로 만들지 못해 뺀 것이 있습니다.\n\n" + "\n".join(f"- {p}" for p in problems), icon=":material/warning:")
+        return files
+    return collect
 
 
 def _collect_files(jobs_df, category=None):
@@ -221,24 +294,30 @@ def render_download_center():
     st.caption("프로젝트 → Part → Job 순으로 좁혀가며 원하는 범위를 내려받습니다. 가공 이력(Job)까지 고르면 "
                "해당 Job에 실제로 존재하는 데이터 유형만 버튼으로 나타납니다.")
 
-    catalog = _job_catalog()
-    if catalog.empty:
+    catalog, plans = _job_catalog(), _plan_catalog()
+    registered = plans[plans['plan_source'] == 'STEPNC_XML']          # Job 이 없는 부품은 공정계획이 있을 때만 고를 수 있다
+    if catalog.empty and registered.empty:
         st.warning("등록된 가공 이력(Job)이 없어 다운로드할 데이터가 없습니다.")
         return
+    if catalog.empty:                     # 빈 결과에는 아래에서 쓰는 열이 없다
+        catalog = pd.DataFrame(columns=['job_id', 'source_folder', 'start_time', 'machining_type', 'project_code', 'part_name', 'project_name'])
 
     n1, n2, n3 = st.columns(3)
     with n1:
-        projects = natural_sorted(catalog['project_name'].unique().tolist())
+        projects = natural_sorted({*catalog['project_name'], *registered['project_name']})
         sel_project = st.selectbox(":material/counter_1: 프로젝트 (Project Name)", [ALL] + projects, key="dc_project")
 
     scoped = catalog if sel_project == ALL else catalog[catalog['project_name'] == sel_project]
+    if sel_project != ALL:
+        plans, registered = (frame[frame['project_name'] == sel_project] for frame in (plans, registered))
 
     with n2:
-        parts = natural_sorted(scoped['part_name'].unique().tolist())
+        parts = natural_sorted({*scoped['part_name'], *registered['part_name']})
         sel_part = st.selectbox(":material/counter_2: 부품 (Part Name)", [ALL] + parts, key="dc_part")
 
     if sel_part != ALL:
         scoped = scoped[scoped['part_name'] == sel_part]
+        plans = plans[plans['part_name'] == sel_part]
 
     with n3:
         job_ids = scoped['job_id'].tolist()
@@ -277,17 +356,17 @@ def render_download_center():
 
     # CAD 도면은 가공차수가 아니라 부품에 딸린 자료라, 부품이 정해지는 순간 따로 받을 수 있다.
     if sel_part != ALL:
-        _render_cad_download(scoped, sel_project, sel_part)
+        _render_cad_download(scoped, plans, sel_project, sel_part)
 
     if sel_job == ALL:
-        _render_scope_download(scoped, scope_name)
+        _render_scope_download(scoped, plans, scope_name)
     else:
         _render_job_download(scoped, scope_name, sel_job)
 
 
-def _render_cad_download(scoped, sel_project, sel_part):
+def _render_cad_download(scoped, plans, sel_project, sel_part):
     """선택한 부품의 CAD 도면만 따로 내려받는 영역."""
-    cad_files = _part_cad_files(scoped)
+    cad_files = _part_cad_files(scoped, plans)
     if not cad_files:
         return
 
@@ -308,12 +387,14 @@ def _render_cad_download(scoped, sel_project, sel_part):
     st.divider()
 
 
-def _render_scope_download(scoped, scope_name):
+def _render_scope_download(scoped, plans, scope_name):
     st.markdown("#### :material/folder_zip: 선택 범위 전체 다운로드")
-    st.caption("가공 이력(Job)을 선택하면 데이터 유형별·파일별로 나눠 받을 수 있습니다.")
+    st.caption("가공 이력(Job)을 선택하면 데이터 유형별·파일별로 나눠 받을 수 있습니다." if not scoped.empty else
+               "이 범위에는 아직 가공 이력(Job)이 없습니다. 등록된 공정계획을 받을 수 있습니다.")
+    extras = _render_extras(plans, "dc_with")
 
     if st.button("선택 범위 압축 준비", type="primary", key="dc_btn_scope"):
-        files = _collect_files(scoped)
+        files = _collect_files(scoped) + extras()
         if files:
             with st.spinner("파일을 압축하는 중입니다..."):
                 _prepare('dc_prepared', files, scope_name)

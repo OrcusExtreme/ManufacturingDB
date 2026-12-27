@@ -5,7 +5,7 @@
 > 기록한 단일 사양서입니다. 코드를 그대로 옮겨 적는 대신 **동작 규칙·자료 구조·판단 근거**를
 > 서술합니다. 실제 코드와 어긋나는 부분이 보이면 코드가 정답이며, 이 문서를 고쳐 주세요.
 >
-> **기준 버전** V2.3.5 · **대상 독자** 이 시스템을 인수인계받거나 재구축하는 개발자
+> **기준 버전** V3.4.0 · **대상 독자** 이 시스템을 인수인계받거나 재구축하는 개발자
 
 ---
 
@@ -45,6 +45,13 @@ CNC 공작기계 한 번의 가공에서 쏟아지는 **서로 다른 여섯 종
 | 표면 조도 | CSV | ~30KB × N | 조도 측정기 |
 | 3D 도면 | STEP / STL | ~30KB~15MB | CAD |
 
+여기에 사람이나 CAPP 이 만드는 **계획 자료** 둘이 더 있습니다. 둘 다 ISO 14649 XML 이고 규격은 `docs/schemas/` 의 XSD 입니다.
+
+| 자료 | 형식 | 규모 | 나오는 곳 |
+| :--- | :--- | :--- | :--- |
+| 공정계획 | STEP-NC XML (`<step_nc_plan>`) | ~수십 KB | CAPP / 작업자. 가공 전에 등록한다 |
+| 공구 마스터 | XML (`<tool_catalog>`) 또는 CSV · XLSX | ~수십 KB | 공구 관리자 |
+
 ### 1.2 세 개의 축
 
 이 시스템을 이해하는 가장 빠른 길은 아래 세 축이 **왜 분리되어 있는지**를 보는 것입니다.
@@ -56,7 +63,7 @@ CNC 공작기계 한 번의 가공에서 쏟아지는 **서로 다른 여섯 종
 
 ```
 Part (부품)
- └─ Workplan (NC 프로그램 단위의 가공 계획)       ← 정적, 1개
+ └─ Workplan (가공 계획 — NC 하나 또는 STEP-NC XML 하나)   ← 정적, 1개
      ├─ Workingstep (공구 · 절삭조건 단위 공정)    ← 정적
      └─ Job (1회 가공 실행 이력)                   ← 동적, N개
          ├─ MachineLog / Inspection / EnvMemo      (각 1:1)
@@ -96,7 +103,7 @@ Part (부품)
 data/machining_raw_data/{프로젝트}/{부품}/{가공차수}/
       │ Watchdog 감지 → 확장자로 하위 폴더 자동 정리 → 큐 적재
       ▼
-[파서 6종] xml · nc · tdms · log · roughness · cad
+[파서 7종] xml · stepnc_xml · nc · tdms · log · roughness · cad
       │
       ├─▶ MySQL (정규화 적재)
       ├─▶ {보관소 루트}/archive_vault (원본 사본 · 프로젝트 밖 가능)
@@ -147,12 +154,15 @@ python-dotenv==1.2.2   watchdog==6.0.0      streamlit==1.61.1
 streamlit-option-menu>=0.4.0                streamlit-cookies-controller>=0.0.4
 plotly>=5.20.0         pyarrow>=14.0.1      scipy>=1.12.0
 nptdms>=1.9.0          psutil>=6.0.0        fastapi>=0.110.0     uvicorn>=0.28.0
+lxml>=6.2.1
 ```
 
 - **`cryptography` 는 빠지면 안 됩니다.** MySQL 8 의 기본 인증(`caching_sha2_password`)은 서버가 재시작된 뒤
   첫 접속에서 비밀번호를 RSA 로 암호화해 보내야 하고, PyMySQL 은 그 계산을 `cryptography` 에 맡깁니다.
   없으면 PC 를 재부팅한 직후 `'cryptography' package is required ...` 로 대시보드·수집기가 DB 에 붙지 못합니다
   (다른 프로그램이 먼저 접속해 서버 쪽 인증 캐시가 차 있으면 우연히 지나가서 개발 PC 에서는 잘 드러나지 않았습니다).
+- **`lxml` 이 없으면 수집기가 뜨지 않습니다.** XSD 검증 · 정규형(C14N 2.0) · 외부 엔티티 차단을 모두 여기에 맡깁니다.
+  XML 은 언제나 `backend/xml_safe.py` 의 파서로 읽습니다. 표준 라이브러리 XML 파서를 쓰는 코드는 두지 않습니다(`test_xml_safe.py` 가 봅니다).
 - 이 파일은 사람이 `pip install` 할 때 쓰는 목록입니다. 배포용 설치 파일의 동봉 런타임은
   `installer/requirements-runtime.txt` 에 판을 고정해 따로 두므로, **패키지를 더하면 두 곳 모두** 고칩니다.
 - 둘 다 ASCII 로만 씁니다. pip 은 requirements 파일을 시스템 코드페이지(한국어 Windows 는 cp949)로 읽습니다.
@@ -179,9 +189,14 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 - **기동 시 보정** — `backend/DB/schema_patch.py` 의 `ensure_schema()` 가 `PENDING_COLUMNS` 목록을
   보고 **빠진 컬럼만** `ALTER TABLE ADD COLUMN` 합니다. 몇 번을 실행해도 안전하며,
   새 컬럼을 읽는 모듈이 시작할 때마다 부릅니다: 수집 파이프라인 · TDMS 변환기 · REST API(lifespan) ·
-  대시보드(`components/common.py` 를 처음 불러올 때) · 더미 데이터 청소. 컨트롤러는 모듈을 하나씩 켜고
+  대시보드(`components/common.py` 를 처음 불러올 때) · 더미 데이터 청소 · 설치 마무리. 컨트롤러는 모듈을 하나씩 켜고
   `run_system.py` 는 청소를 수집기보다 먼저 돌리므로, 한 곳에서만 부르면 나머지가 없는 컬럼을 SELECT 해
   1054(Unknown column) 로 실패합니다.
+  - 컬럼마다 `ALTER` 를 따로 실행합니다. 하나가 실패해도 나머지는 붙고, 실패한 것은 다음 기동 때 다시 시도합니다.
+  - 여러 서비스가 동시에 켜지므로 `GET_LOCK` 으로 한 번에 하나만 들어갑니다. 다른 프로그램이 표를 쥐고 있으면
+    10초(`LOCK_WAIT_SECONDS`)까지만 기다립니다.
+  - `tool` 의 새 컬럼 넷은 `memo` 뒤에 넣습니다. 컬럼 순서가 `models.py` · DDL · CSV 대조의 기준입니다.
+  - `spec_xml` 이 빈 공구가 있으면 그 자리에서 제원으로 XML 을 만들어 채웁니다(`backfill_spec_xml`). `tool_id` · 제원 · `updated_at` 은 그대로입니다.
 
 ---
 
@@ -195,8 +210,9 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 ```text
 data/machining_raw_data/{프로젝트}/{부품}/
   ├─ CAD_Files/                  ← Part 레벨 (도면은 가공차수와 무관)
+  ├─ STEPNC_Plans/               ← Part 레벨 공정계획 XML (가공 전에 등록, 여러 개 가능)
   └─ {가공차수}/                  ← Job 1건
-       ├─ XML/                   장비 메타데이터
+       ├─ XML/                   장비 메타데이터 · 이 Job 이 따르는 공정계획의 사본 (하나만)
        ├─ Log/                   CNC 1Hz 상태 로그 (.log / .csv)
        ├─ TDMS/                  고주파 센서 원본
        ├─ NC/                    NC 프로그램
@@ -205,14 +221,17 @@ data/machining_raw_data/{프로젝트}/{부품}/
        └─ processed_parquet/     변환 산출물 (시스템이 생성)
 ```
 
-`{가공차수}` 는 보통 DB의 `job_id` 와 같은 숫자입니다. 숫자가 아니어도 동작하지만,
-같은 값으로 맞춰두면 폴더만 보고 Job 을 찾을 수 있습니다.
+공구 마스터(`공구 마스터.xml` / `.csv` / `.xlsx`)는 `machining_raw_data/` **바로 아래**에 놓은 것만 반영합니다.
+
+`{가공차수}` 는 보통 숫자이지만 **`job_id` 가 아닙니다.** Job 을 가리키는 값은 폴더 경로 전체(`job.source_folder`)이고,
+번호가 다른 Job 의 `job_id` 와 같아도 서로 섞이지 않습니다(폴더 하나 = Job 하나). 화면이 새 Job 을 만들 때는
+`job_manager.create_upload_job()` 이 부품 안에서 아직 쓰지 않은 번호로 폴더를 잡습니다.
 
 ### 3.2 확장자 → 폴더 매핑
 
 | 확장자 | 폴더 |
 | :--- | :--- |
-| `.xml` | `XML` |
+| `.xml` | `XML` (종류는 맨 바깥 태그로 가린다 — [6.1](#61-xml-파서-parsersxml_parserpy)) |
 | `.log`, `.csv` | `Log` |
 | `.tdms`, `.tdms_index` | `TDMS` |
 | `.nc` | `NC` |
@@ -303,17 +322,25 @@ workplan.workplan_id INT AUTO_INCREMENT  ← UNIQUE(part_code, program_code, nc_
 | `material_code` | VARCHAR(50) | 소재 (업로드 화면에서 입력, XML `MaterialCode` 는 비어 있을 때만) |
 | `stock_x` · `stock_y` · `stock_z` | FLOAT | 소재(블록) 크기 mm — ISO 14649 rawpiece. 업로드 화면에서 입력. 없으면 워킹스텝의 가공 형상 분류 · 크기 · 제거 체적 · 반경 절입을 기록하지 않는다 |
 | `stock_origin` | VARCHAR(20) | 공작물 원점 위치: `corner`(윗면의 X·Y 최소 모서리, 기본) / `center`(윗면 가운데). Z0 = 소재 윗면 |
+| `stock_shape` · `stock_geometry` | VARCHAR(20) DEFAULT 'block' · JSON | 소재 모양(`block` / `cylinder`)과, 직육면체가 아닌 소재의 치수 |
+| `material_standard` · `global_tolerance` | VARCHAR(50) · FLOAT | 재질 규격 이름 · 전체 공차 mm |
 
-#### `workplan` — NC 프로그램 단위 가공 계획
+공정계획 XML 은 이 칸들과 소재 크기를 **비어 있을 때만** 채웁니다. 사람이 적은 값과 다르면 바꾸지 않고 화면과 로그에 알립니다.
+
+#### `workplan` — 가공 계획 (NC 하나 또는 STEP-NC XML 하나)
 
 | 컬럼 | 타입 | 설명 |
 | :--- | :--- | :--- |
 | `workplan_id` **PK** | INT AI | |
 | `part_code` **FK** | INT | → `part`, ON DELETE CASCADE |
 | `program_code` | VARCHAR(50) | XML `ProgramCode` / `ProgramName` |
-| `nc_hash` | VARCHAR(32) | NC 내용 MD5 앞 8자리 |
+| `nc_hash` | VARCHAR(32) | NC 계획: NC 내용 MD5 앞 8자리(모르면 `NOHASH`). 공정계획: `XML:` + `plan_xml_hash` |
+| `process_type` | VARCHAR(20) NOT NULL DEFAULT 'milling' | 가공 종류 |
+| `plan_source` | VARCHAR(20) NOT NULL DEFAULT 'NC' | **계획의 출처**: `NC` / `STEPNC_XML` |
+| `plan_xml_hash` | VARCHAR(32) | 공정계획 XML 정규형 SHA-256 앞 16자리 (NC 계획은 NULL) |
+| `setup_name` · `setup_number` · `plan_version` | VARCHAR · INT · VARCHAR | 공정계획의 셋업 이름 · 번호 · 버전 |
 
-NC 파일 경로는 `workplan_file_archive` 로 옮겼습니다. `nc_hash` 는 경로가 아니라
+원본 파일의 경로는 `workplan_file_archive` 로 옮겼습니다. `nc_hash` 는 경로가 아니라
 아래 유일 제약을 이루는 **신원 값**이라 여기 남습니다.
 
 제약: `UNIQUE(part_code, program_code, nc_hash)`
@@ -321,6 +348,11 @@ NC 파일 경로는 `workplan_file_archive` 로 옮겼습니다. `nc_hash` 는 �
 > `nc_hash` 는 **같은 이름의 다른 NC** 를 구분하는 장치입니다. NC 파일이 XML 보다 늦게 도착하면
 > 해시를 모르는 상태라 `'NOHASH'` 로 들어가고, 나중에 NC 를 읽을 때 `nc_parser` 가 채웁니다.
 > 채우지 않으면 같은 부품에 Workplan 이 두 개 생기고 앞의 것이 고아가 됩니다.
+
+**공정계획의 신원은 바뀌지 않습니다.** `plan_source='STEPNC_XML'` 인 행은 `(part_code, program_code, 'XML:<해시>')` 로
+고정되고, NC · TDMS · 장비 XML · 정리 도구는 이 행의 신원과 워킹스텝을 고치거나 지우지 않습니다. 고치려는 코드는 모두
+`job_manager.is_protected_plan(workplan)` 을 먼저 묻습니다. 가드는 이 함수 하나뿐입니다. 같은 프로그램 이름의 NC 계획이
+있으면 두 행이 나란히 있습니다.
 
 #### `workingstep` — 가공 형상 · 공정 · 절삭조건 · 공구 단위 공정 (ISO 14649 machining_workingstep)
 
@@ -353,9 +385,13 @@ NC 파일 경로는 `workplan_file_archive` 로 옮겼습니다. `nc_hash` 는 �
 | `feature_geometry` | JSON | 형상 크기 `width` · `length` · `depth` · `floor_z` · `x` · `y`, 둘레 `walls`(옆마다 wall/open), 슬롯 `ends`, 구멍 `diameter` · `holes` · `bottom`(through/blind), 근거 공구 지름 `basis`. 분류를 못 하면 NULL |
 | `strategy` | VARCHAR(30) | 가공 전략 `unidirectional` · `bidirectional` · `contour` · `helical` · `circular` (드릴링 NULL) |
 | `toolpaths` | JSON | 패스별 경로 (ISO 14649 toolpath): `nc_lines` · `start` · `end` · `z` · `ap` · `ae` · `length` · `volume` |
+| `plan_step_id` · `feature_id_ref` · `operation_id_ref` | VARCHAR | 공정계획 XML 안에서의 id (NC 계획은 NULL, 아래 모두 같음) |
+| `allowance` · `setup_info` · `plan_note` | FLOAT · JSON · TEXT | 가공 여유 mm · 셋업(원점 · 고정) · 계획에 적은 메모 |
+| `planned_tool_spec` | MEDIUMTEXT | 계획이 가리킨 공구의 XML. 공구 마스터에 그 공구가 없어도 남는다 |
+| `spec_xml` | MEDIUMTEXT | 이 스텝의 XML 조각 (형상 · 공정 포함) |
 
 `pass_count` ~ `cutting_distance` 는 V3.3.1, `radial_cutting_depth` · `removed_volume` · `feature_*` · `strategy` · `toolpaths` 는 V3.3.2 에서 생겼습니다. 예전 판에서 만든 행은 비어 있고,
-`backend/resync_workingsteps.py`(`tools/recompute_jobs.bat`)가 NC 로 다시 나누며 채웁니다.
+`backend/resync_workingsteps.py`(`tools/recompute_jobs.bat`)가 NC 로 다시 나누며 채웁니다. 공정계획의 스텝은 손대지 않습니다.
 
 #### `tool` — 공구 마스터
 
@@ -378,6 +414,9 @@ DDL 은 `docs/tool_iso14649_schema.sql`, 데이터는 `docs/tool_iso14649.csv`(�
 | `tool_material` · `coating_type` | VARCHAR | 재질 · 코팅 |
 | `coolant_through` | BOOLEAN DEFAULT FALSE | 내부 급유 |
 | `stock_count` · `gauge_length` · `memo` | INT · DECIMAL(6,3) · TEXT | 재고 · 게이지 길이 · 비고 |
+| `tool_domain` | VARCHAR(20) DEFAULT 'UNKNOWN' | `MILLING` / `TURNING` / `COMMON`(프로브 · 측정구) / `UNKNOWN`(분류 없는 재고) |
+| `spec_xml` | MEDIUMTEXT | 이 공구의 ISO 14649 XML. 위 제원 + CSV 에 없는 인서트 · 홀더 · 추천 절삭조건 |
+| `spec_xml_version` · `spec_xml_sha256` | VARCHAR(20) · VARCHAR(64) | 규격 판 · 정규형 SHA-256 |
 | `created_at` · `updated_at` | DATETIME | 등록 · 수정 시각 (DB 가 채움) |
 
 **CHECK `chk_tool_mounted_complete`** — 장착 공구(`tool_code` 있음)는 `iso14649_class` ·
@@ -391,7 +430,8 @@ DDL 은 `docs/tool_iso14649_schema.sql`, 데이터는 `docs/tool_iso14649.csv`(�
 
 > 이 테이블을 **통째로 교체하는 경로는 `tool_inserter` 하나뿐**입니다(대시보드 업로드 · 수집기 ·
 > 마이그레이션이 모두 그 코드를 씁니다). `xml_parser` 는 `Tool` 모델을 import 조차 하지 않아,
-> 실수로 공구 행을 만들 수 없습니다. DB 테이블 화면의 행 단위 편집은 CHECK 가 지킵니다.
+> 실수로 공구 행을 만들 수 없습니다. DB 테이블 화면의 행 단위 편집은 CHECK 가 지키고, 제원을 고쳐 저장하면 같은
+> 트랜잭션에서 `spec_xml` 도 다시 적습니다. 공구 하나를 더하는 길은 `tool_inserter.add_tool()` 입니다.
 
 #### `job` — 1회 가공 실행 이력
 
@@ -409,6 +449,13 @@ DDL 은 `docs/tool_iso14649_schema.sql`, 데이터는 `docs/tool_iso14649.csv`(�
 | `machining_type` | VARCHAR(100) | 가공 종류 (수기 입력) |
 | `machining_window` | JSON | 실가공 구간 판별 결과 ([7장](#7-tdms-정렬-엔진)) |
 | `tool_conditions` | JSON | 런타임 공구 상태 (사용횟수·오프셋) |
+
+#### `job_tool_assignment` — Job 이 실제로 쓴 공구 (Job과 1:N)
+
+`(job_id, tool_number)` 복합 PK, `tool_id` FK(SET NULL), `source`(`MANUAL`), `tool_snapshot`(JSON, 지정할 때의 제원),
+`tool_spec_xml`(MEDIUMTEXT, 지정할 때의 공구 XML), `assigned_by`, `assigned_at`
+
+공구 마스터를 바꿔도 스냅샷은 그대로이고, `tool_id` 는 제원이 같은 공구로 다시 연결합니다.
 
 #### `machine_log` — CNC 로그 요약 (Job과 1:1)
 
@@ -499,11 +546,22 @@ backfill, tdms_visualizer)라 그 자리마다 요일 계산을 끼워 넣으면
 
 | 테이블 | 키 | 내용 |
 | :--- | :--- | :--- |
-| `workplan_file_archive` | `workplan_id` PK/FK | `nc_raw_path` + LONGBLOB + SHA-256 |
+| `workplan_file_archive` | `workplan_id` PK/FK | NC: `nc_raw_path` + LONGBLOB + SHA-256. 공정계획: `stepnc_xml_raw_path` · `stepnc_xml_content`(LONGBLOB) · `stepnc_xml_sha256` |
 | `job_file_archive` | `job_id` PK/FK | LONGBLOB + SHA-256, `tdms_raw_path`, `tdms_parquet_raw_path`, `tdms_fft_parquet_raw_path` |
 | `cad_file_archive` | `cad_id` PK, `part_code` FK | 파일명/확장자 + LONGBLOB + SHA-256 |
 | `surface_roughness_archive` | `roughness_id` PK/FK | `profile_parquet_raw_path` |
 | `log_file_archive` | `log_id` PK/FK | `log_raw_path` |
+
+#### XML 의 해시는 두 가지다
+
+| 해시 | 계산 | 컬럼 | 쓰는 곳 |
+| :--- | :--- | :--- | :--- |
+| 원본 해시 | 파일 **바이트 그대로**의 SHA-256 (`integrity.sha256_bytes`) | `workplan_file_archive.stepnc_xml_sha256`, 장비 XML · NC · CAD 의 `*_sha256` | 원본이 바뀌지 않았는지 (8.2) |
+| 정규형 해시 | C14N 2.0 + 공백 정리 뒤의 SHA-256 (`xml_safe.canonical_sha256`) | `workplan.plan_xml_hash`(앞 16자리), `tool.spec_xml_sha256`(64자리) | **같은 내용인지** — 들여쓰기 · 속성 순서 · 줄바꿈만 다르면 같다 |
+
+둘을 바꿔 쓰면 안 됩니다. 원본 해시로 신원을 정하면 들여쓰기만 다른 파일이 다른 계획이 되고, 정규형 해시로 무결성을 보면
+바뀐 바이트를 놓칩니다. 숫자 표기(`12.0` / `12`)와 주석은 정규형에서도 다른 내용입니다. 공구는 저장할 때 DB 값으로
+다시 적으므로 표기 차이가 남지 않습니다.
 
 #### 파일 경로는 전부 아카이브 테이블에 둔다
 
@@ -536,8 +594,8 @@ archive_vault/     Alchemist/DB_test/1/TDMS/foo.tdms
 {보관소 루트}/
   {Project}/{Part}/{JobID}/XML · NC · TDMS · Log · Surface_Roughness
                           /processed_parquet · etc
-  {Project}/{Part}/CAD_Files/
-  공구 마스터.csv
+  {Project}/{Part}/CAD_Files/ · STEPNC_Plans/
+  공구 마스터.xml · 공구 마스터.csv
 ```
 
 **왜 이렇게 바꿨나.** 예전에는 보관소가 파일을 합성한 이름과 id 기반 폴더에 담았습니다.
@@ -563,6 +621,7 @@ vault_layout.find_job_nc(job, raw_path)         # {sf}/NC/*.nc
 vault_layout.find_job_tdms(job, raw_path)       # {sf}/TDMS/*.tdms
 vault_layout.find_job_parquet(job, "viz")       # {sf}/processed_parquet/viz.parquet
 vault_layout.find_part_cad(project, part, name) # {Project}/{Part}/CAD_Files/*
+vault_layout.find_workplan_stepnc_xml(raw_path)  # {Project}/{Part}/STEPNC_Plans/* 또는 Job 의 XML/*
 vault_layout.list_job_roughness(job)
 ```
 
@@ -600,7 +659,7 @@ Job 삭제    → 위 자식들만. Workplan 은 남는다 (다른 Job 이 공�
 ```
 
 > Job 을 지워도 Workplan 은 남습니다. 그 Workplan 을 쓰는 Job 이 하나도 없어지면
-> `clean_dummy_data.py` 가 기동 시 정리합니다([13.3](#133-정리-스크립트)).
+> `clean_dummy_data.py` 가 기동 시 정리합니다([13.3](#133-정리-스크립트)). 공정계획은 Job 이 없어도 정리하지 않습니다.
 
 ---
 
@@ -630,15 +689,17 @@ TDMS 변환은 워커가 아니라 **별도 데몬**이 맡습니다([7.6](#76-�
    > 하위 폴더로 옮긴 뒤 도착하는 **뒤늦은 이벤트**를 걸러냅니다. 이 검사가 없으면
    > `wait_for_file_ready` 가 10초를 기다린 뒤에야 포기해서, 단일 워커가 그동안 멈춥니다.
    > (실측: 7회 발생 시 NC 처리가 70초 지연)
-3. **공구 마스터 파일인가** — 이름에 `공구 마스터` · `tool_iso14649` · `실험실 공구 정리` 가 있는
-   `.csv` / `.xlsx` 면 `tool_inserter.sync_from_watch_folder` 로 (일반 `.csv` 인 조도 데이터보다 먼저
-   거른다). 옛 실험실 시트는 형식을 보고, 이미 반영된 파일 · 보관본보다 오래된 파일은 내용과 수정
-   시각을 보고 반영하지 않는다 ([6.7](#67-공구-마스터-tool_inserterpy))
+3. **공구 마스터 파일인가** — **감시 폴더 맨 위**에 있고 이름에 `공구 마스터` · `tool_iso14649` ·
+   `실험실 공구 정리` 가 있는 `.csv` / `.xlsx` / `.xml` 이면 `tool_inserter.sync_from_watch_folder` 로 (일반 `.csv` 인
+   조도 데이터보다 먼저 거른다). `.xml` 은 맨 바깥 태그가 `<tool_catalog>` 여야 한다. 하위 폴더에 있는 같은 이름의
+   파일은 반영하지 않고 알린다. 옛 실험실 시트는 형식을 보고, 이미 반영된 파일 · 보관본보다 오래된 파일은 내용과
+   수정 시각을 보고 반영하지 않는다 ([6.7](#67-공구-마스터-tool_inserterpy))
 4. **지원 확장자인가** — `.step .stp .stl .txt .csv .fpk .xml .tdms .log .nc` 외에는 무시
 5. **전송이 끝났는가** — `wait_for_file_ready()` 가 파일을 열어 보고 **크기가 변하지 않을 때까지**
    0.5초 간격 최대 20회 대기. NAS/SMB 복사 지연 중 파싱하는 사고를 막습니다.
 6. **Job 루트 파일이면 하위 폴더로 이동** ([3.3](#33-자동-정리))
-7. **경로에서 자료 종류 판정** → 파서 호출
+7. **경로에서 자료 종류 판정** → 파서 호출. `STEPNC_Plans/` 의 XML 은 계획만 등록하고(Job 을 만들지 않음),
+   Job `XML/` 의 XML 은 맨 바깥 태그로 장비 기록과 공정계획을 가린다 ([6.1](#61-xml-파서-parsersxml_parserpy))
 8. **실패 시 DLQ** — 예외가 나면 파일을 `failed_data/{타임스탬프}_{원본명}` 으로 격리
 
 ### 5.3 파서 토글 반영
@@ -669,13 +730,16 @@ enable_{종류}=false    → 그 종류만 건너뛴다
 | 지워진 깊이 | 복원 범위 |
 | :--- | :--- |
 | `machining_raw_data` 자체 | 전체 Job |
-| `{프로젝트}` | 그 프로젝트의 Job |
-| `{프로젝트}/{부품}` | 그 부품의 Job |
+| `{프로젝트}` | 그 프로젝트의 Job · 도면 · 공정계획 |
+| `{프로젝트}/{부품}` | 그 부품의 Job · 도면 · 공정계획 |
 | `{...}/CAD_Files` | 그 부품의 Job (CAD 복원용) |
+| `{...}/STEPNC_Plans` 또는 그 안의 파일 | 그 부품에 등록된 공정계획 (Job 이 없어도) |
 | `{프로젝트}/{부품}/{차수}` | 해당 Job |
 
 1.5초 디바운스 후, **폴더가 없거나 비었을 때만** 복원합니다. 복원한 파일은
 `_mark_processed()` 로 표시해 다시 파싱되지 않게 합니다.
+
+> 등록된 공정계획을 없애려면 **DB 에서 Workplan 을 먼저** 지웁니다. 파일만 지우면 유실로 보고 되돌립니다.
 
 ---
 
@@ -683,14 +747,26 @@ enable_{종류}=false    → 그 종류만 건너뛴다
 
 ### 6.1 XML 파서 (`parsers/xml_parser.py`)
 
-가공 메타데이터를 읽어 **Part → Workplan → Workingstep → Job** 계층 전체를 만듭니다.
+**먼저 종류를 가립니다.** 폴더나 이름이 아니라 맨 바깥 태그가 기준이고, 파일 전체를 읽지 않습니다
+(`stepnc_xml_parser.detect_xml_kind()` → `xml_safe.peek_root_tag()`).
+
+| 종류 | 맨 바깥 태그 | Job `XML/` 에 있을 때 | `STEPNC_Plans/` 에 있을 때 |
+| :--- | :--- | :--- | :--- |
+| `EQUIPMENT_LEGACY` | `<WorkModel>` | 아래 순서대로 처리 (예전과 같음) | 받지 않음 |
+| `STEPNC_PLAN` | `<step_nc_plan>` | 계획을 등록하고 **그 Job 을 연결** (6.8) | 계획만 등록 |
+| `STEPNC_FOREIGN` | 내용은 공정계획인데 태그가 다름 (`<TOOLPATH_RIGHT>` 등) | 받지 않고 까닭을 알림 | 같음 |
+| `TOOL_MASTER` | `<tool_catalog>` | 받지 않고 감시 폴더 맨 위에 놓으라고 알림 | 같음 |
+| `UNKNOWN` | 그 밖 | 건너뜀 | 받지 않음 |
+
+장비 XML 은 가공 메타데이터를 읽어 **Part → Workplan → Workingstep → Job** 계층 전체를 만듭니다.
 
 **처리 순서**
 
 1. 루트 태그가 `WorkModel` 이 아니면 건너뜀
 2. 같은 Job 폴더의 NC 파일을 `job_layout.find_files(job_dir, NC, ('.nc',))` 로 탐색
    (파일 이름에 `backup` · `old` 가 **단어로** 든 파일은 제외 — `O1110_old.nc` 는 빠지고
-   `Mold.nc` 나 `MoldBase/` 폴더 안의 NC 는 남는다) → MD5 앞 8자리를 `nc_hash` 로
+   `Mold.nc` 나 `MoldBase/` 폴더 안의 NC 는 남는다) → MD5 앞 8자리를 `nc_hash` 로.
+   NC 가 여럿이면 `job_manager.rank_nc_files()` 가 정한다: TDMS 에 기록된 프로그램과 이름이 같은 NC 가 먼저
 3. **Part upsert** — 이름으로 찾고 없으면 생성.
    프로젝트·부품 이름은 XML 내부 값보다 **폴더 구조를 우선**합니다. XML 내부 값이 부정확한
    경우가 많아서입니다.
@@ -703,10 +779,15 @@ enable_{종류}=false    → 그 종류만 건너뛴다
 6. **Workingstep — XML 대체** — NC 를 찾지 못했거나 읽지 못한 **새** Workplan 에서만
    `ToolNumbers/int` 로 공구당 한 행을 만듭니다. 나중에 NC 가 도착하면 `parse_nc` 가 조건별로 다시 만듭니다.
    `ToolNumbers` 는 그와 별개로 늘 `job.tool_conditions` 를 채웁니다.
-7. **Job upsert** — `job_id` PK 또는 `source_folder` 로 조회.
+7. **Job upsert** — `source_folder` 로 조회 (폴더 번호를 `job_id` 로 보지 않는다).
    `source_folder` 는 **반드시 실제 디스크 폴더와 일치**해야 합니다. 어긋나면 같은 폴더의 다른
    파일이 Job 을 못 찾아 중복 Job 을 만들고, 다운로드·복구가 폴더를 "유실됨"으로 오판합니다.
-8. **XML 원본 보관** — Vault(`jobs/{source_folder}/metadata.xml`) + LONGBLOB + SHA-256
+8. **XML 원본 보관** — Vault(감시 폴더와 같은 상대 경로) + LONGBLOB + SHA-256
+
+**Job 마다 자기 NC 를 갖습니다.** 같은 이름이라도 내용이 다른 NC 를 쓴 Job 은 Workplan 이 따로입니다. 한 Workplan 을 함께
+쓰던 Job 가운데 NC 가 달라진 Job 만 새 Workplan 으로 옮기고, 혼자 쓰던 Workplan 은 그 자리에서 고칩니다
+(`job_manager.adopt_workplan_identity()`). 같은 부품을 여러 프로그램이 동시에 바꿀 수 있어, 바꾸기 전에
+`lock_part()` 로 부품 행을 잠급니다.
 
 **추출 필드**: `WorkID`, `MachineCode`, `MachineIpAddress`, `StartTime`, `FinishTime`,
 `CuttingSeconds`, `MovingDistance`, `CuttingMovingDistance`, `IsFinish`, `IsError`,
@@ -793,8 +874,9 @@ else:                            # 지우고 NC 기준으로 다시 만든다
 > 실측 재현: 스텝 2개가 있어야 할 곳에 **4개** 생성, `step_order` 가 `[1,1,2,2]`.
 
 **`parse_nc(file_path, job_id_str)`** — NC 단독 업로드 처리.
-Workplan 의 `nc_file_path` 갱신, `nc_hash` 가 `NOHASH` 면 채우기, Vault + LONGBLOB 보관,
-절삭조건 동기화를 수행합니다.
+`workplan_file_archive.nc_raw_path` 갱신, `nc_hash` 가 `NOHASH` 면 채우기, Vault + LONGBLOB 보관,
+절삭조건 동기화를 수행합니다. 공정계획을 따르는 Job 의 NC 는 **첨부로만** 남깁니다. 계획의 워킹스텝 · 프로그램 이름 ·
+해시는 그대로이고, 프로그램 이름이 다르면 경고합니다.
 
 ### 6.3 TDMS 파서 (`parsers/tdms_parser.py`)
 
@@ -870,9 +952,13 @@ Vault(`cad_models/Part_{부품명}/`) 보관 + 15MB 이하면 LONGBLOB + SHA-256
 
 ### 6.7 공구 마스터 (`tool_inserter.py`)
 
-공구 마스터를 바꾸는 **유일한 경로**이며, 업서트가 아니라 **전체 교체**입니다. 입력 형식은
-`docs/tool_iso14649.csv` 와 같은 **ISO 14649 형식 CSV · XLSX** 입니다(첫 줄 = 테이블 열 이름).
-대시보드 업로드, 수집기(감시 폴더의 `공구 마스터.csv`), 마이그레이션이 모두 이 코드를 씁니다.
+공구 마스터를 바꾸는 **유일한 경로**이며, 업서트가 아니라 **전체 교체**입니다. 입력 형식은 셋입니다.
+
+- `docs/tool_iso14649.csv` 와 같은 **ISO 14649 형식 CSV · XLSX** (첫 줄 = 테이블 열 이름, 21개 열)
+- **XML** (`<tool_catalog>`, `docs/schemas/iso14649_tool_v1.xsd`). 공구 종류마다 태그가 다르고 있는 칸도 다르다.
+  CSV 에 없는 인서트(`<cutting_component>`) · 홀더 · 추천 절삭조건을 담는다. 읽고 쓰는 코드는 `backend/tool_xml.py`
+
+대시보드 업로드, 수집기(감시 폴더 맨 위의 `공구 마스터.xml` / `.csv`), 마이그레이션이 모두 이 코드를 씁니다.
 
 1. **파일 전체를 먼저 검사**하고, 한 칸이라도 틀리면 DB 를 건드리지 않고 행·열 위치와 이유를 돌려준다.
    - 열 구성: 빠진 열 · 모르는 열 · 이름 없는 열의 값 (`tool_id` · `created_at` · `updated_at` 은 무시)
@@ -881,16 +967,25 @@ Vault(`cad_models/Part_{부품명}/`) 보관 + 15MB 이하면 LONGBLOB + SHA-256
    - `iso14649_class`: 정해 둔 이름만(ISO 14649-111 · -10 · -121 + `REFERENCE_TOOL`). 오타 방지
    - 숫자: DECIMAL 자릿수 · 0 이상 · 정수 칸, `coolant_through` 는 1/0/TRUE/FALSE
    - 장착 공구의 분류 · 직경 · 날 수 누락 (DB CHECK 와 같은 규칙을 미리)
+   - 그 종류에 없는 칸의 값 (드릴의 코너 R 등), 제원이 하나도 없는 행, 제어 문자. CSV 와 XML 에 같은 규칙을 쓴다
+   - XML 은 여기에 더해 XSD 검증. 틀린 곳은 줄 번호와 한국어 설명으로 알린다
 2. **옛 실험실 시트(`실험실 공구 정리.xlsx`)는 받지 않는다.** ISO 분류와 치수가 없어서 받아들이면
    조사해 채운 마스터를 덮어쓴다. 보관소 복원이 옛 시트를 감시 폴더로 되돌려도 마스터는 그대로다
 3. CSV 는 UTF-8 과 **CP949**(엑셀에서 'CSV' 로 저장한 한국어 Windows 기본) 둘 다 읽는다
 4. 기존 전체 삭제 → 파일 내용 등록(빈 칸은 명시적 NULL) → `relink_workingsteps()` 가 **공구 번호**
    기준으로 가공 이력의 공구 연결을 다시 맺음 (한 트랜잭션). 장착 공구에 없는 번호는 `tool_id` 만
    비우고 호출 번호는 보존 → `tool_id` 를 1부터 연속 재부여
-5. DB 내용을 그대로 내보낸 CSV 를 `{보관소 루트}/공구 마스터.csv` 로 보관 (무엇을 올렸든 이 한 형식,
-   임시 파일에 쓴 뒤 바꿔 끼워 보관본이 비는 순간이 없다).
+5. DB 내용을 그대로 내보낸 XML 과 CSV 를 `{보관소 루트}/공구 마스터.xml` · `공구 마스터.csv` 로 보관 (무엇을 올렸든
+   이 형식, 임시 파일에 쓴 뒤 바꿔 끼워 보관본이 비는 순간이 없다). **XML 이 정본**이고 복원도 XML 을 먼저 쓴다.
    대시보드의 `현재 공구 마스터 CSV` 내려받기도 같은 내보내기라, **올린 CSV 를 다시 내려받으면
    바이트까지 같다**(verify_tool_csv.py 가 이것으로 실제 테이블을 대조한다)
+
+**인서트 · 홀더 · 추천 절삭조건은 CSV 로 지워지지 않는다** (`carry_over_extensions`). CSV 에는 그 칸이 없으므로, 제원이
+같은 공구(`tool_xml.identity_hash()` — T번호 · 재고 수 · 비고를 뺀 비교)에 옮겨 붙인다. 옮길 데가 없는 공구가 하나라도 있으면
+(지웠거나 제원을 고친 공구) 교체하지 않고 그 목록을 알린다. 대시보드에서는 목록을 보고 확인란을 누르면 버리고 바꾼다.
+
+**공구 하나 더하기** (`add_tool`) — 전체 교체가 아니라 한 행만 넣는다. 다른 공구의 `tool_id` 와 가공 이력의 연결은 그대로다.
+T번호가 겹치면 거부한다.
 
 **수집기 경로는 두 경우를 건너뛴다** (`sync_from_watch_folder`). 수집기는 기동할 때 감시 폴더의
 기존 파일을 모두 다시 처리하는데, 보관소 복원으로 놓인 `공구 마스터.csv` 가 감시 폴더에 남아 있으면
@@ -909,6 +1004,32 @@ DB 를 초기화한 뒤 보관소에서 복원하면 DB 가 비어 있고 파일
 구조로 바꾼 일회성 도구다. 옛 내용과 가공 이력 연결을 `backups/` 에 남기고, 외래키를 잠시 풀어
 테이블을 `models.Tool` 로 다시 만든 뒤 같은 이름 · `ON DELETE SET NULL` 로 다시 걸고, 위 1~5 로
 `docs/tool_iso14649.csv` 를 넣는다. 이미 새 구조면 내용만 다시 넣는다.
+
+### 6.8 공정계획 파서 (`parsers/stepnc_xml_parser.py`)
+
+STEP-NC XML(`<step_nc_plan>`, 규격 `docs/schemas/iso14649_milling_plan_v1.xsd`)을 읽어 Workplan 하나와 워킹스텝들을 만듭니다.
+NC 없이도 계획이 서므로 **가공하기 전에** 등록할 수 있습니다.
+
+**등록** (`load_plan`)
+
+1. XSD 로 검사하고, 틀리면 아무것도 바꾸지 않고 `StepNcPlanError` 에 줄 번호와 한국어 설명을 담아 올립니다. 화면은 그 설명을 보이고
+   수집기는 로그에 남깁니다(파일은 그 자리에 둡니다). NC 에서 만들어 내보낸 XML(`generated_from="NC"`)은 받지 않습니다.
+2. 정규형 해시로 신원을 정합니다. 같은 내용이 이미 있으면 새로 만들지 않습니다.
+3. 같은 경로의 파일이 다른 내용으로 바뀐 것이면 수정본입니다. **Job 이 없는 계획은 그 자리에서 바꾸고**(같은 `workplan_id`),
+   **Job 이 있는 계획은 그대로 두고** 새 계획을 만듭니다. 이미 가공한 Job 의 계획은 바뀌지 않습니다.
+4. 형상 · 공정 · 전략 이름은 NC 파서와 같은 값을 씁니다. 그래서 화면과 조회가 두 출처를 같은 코드로 다룹니다.
+   XML 에 없는 값(절삭 거리, 이어지는 패스의 시작점, 형상 번호)은 좌표로 계산해 채웁니다.
+5. 원문을 바이트 그대로 보관소와 `stepnc_xml_content`(15MB 이하)에 남깁니다.
+
+**Job 과의 연결** (`job_manager.bind_job_to_stepnc_plan`)
+
+- **Job 폴더 `XML/` 의 계획 파일이 유일한 근거입니다.** 파일이 오면 연결하고, 다른 계획으로 바꿔 넣으면 옮깁니다. DB 에만 적는 길은
+  없습니다. 그래서 파일이 어떤 순서로 도착해도(NC · TDMS · 장비 XML · 계획, 24가지) 결과가 같고, 보관소에서 되돌려도 같습니다.
+- 계획을 따르는 Job 의 NC 는 첨부입니다. 워킹스텝은 계획의 값 그대로이고 NC 로 고치지 않습니다([4.3](#43-테이블-상세) `workplan`).
+- 계획 파일이 한 Job 에 둘이면 먼저 연결된 쪽을 두고 알립니다.
+
+**내보내기** (`export_file`) — 공정계획은 보관한 원문을 바이트 그대로, NC 계획은 DB 의 워킹스텝으로 XML 을 만들어 줍니다.
+화면과 REST API(`/api/v1/workplans/{workplan_id}/xml`)가 같은 함수를 씁니다.
 
 ---
 
@@ -1023,6 +1144,7 @@ NC 정규화: 주석 제거 → 공백 제거 → 대문자 → 헤더/끝 표�
 - Parquet 경로가 없거나 파일이 유실됨
 - `machining_window` 가 없음
 - NC 없이 만든 구간인데 이제 NC 가 생김 (단 1회만 재판별 — 무한 루프 방지)
+- 구간을 만들 때 쓴 NC(`machining_window.nc_sha256`)와 지금 Job 의 NC 가 다름
 
 **빈 CNC 요약 채우기** (`fill_missing_machine_stats`, V3.3.4) — 변환은 끝났는데 `machine_log` 최대·평균이
 하나도 없는 Job(V3.3.0 전 판이 변환하고 장비 로그가 없던 Job)을 매 바퀴 찾아, CNC 그룹만 읽어 실행 사이클로
@@ -1043,6 +1165,9 @@ NC 정규화: 주석 제거 → 공백 제거 → 대문자 → 헤더/끝 표�
 
 같은 내용이 `job.machining_window`(JSON) 에도 저장되고, Parquet 은 Job 폴더
 `processed_parquet/` 로도 복사됩니다.
+
+공정계획을 따르는 Job 은 계획값도 함께 남깁니다: `plan_cutting_distance`(계획의 절삭 경로 합). 같은 구간에서 실제로 잰
+거리와 견주는 데 씁니다. NC 가 없는 Job 도 활동 기반으로 구간을 찾아 똑같이 변환됩니다.
 
 ### 7.7 손상된 TDMS 내성
 
@@ -1123,8 +1248,8 @@ DB 에 저장되는 Vault 경로는 **전부 `VAULT_ROOT` 기준 상대경로**�
 {보관소 루트}/          # 기본: data/archive_vault, 설정 시 DB 설치 폴더 아래
   ├─ {프로젝트}/{부품}/{차수}/XML · NC · TDMS · Log
   │                        /Surface_Roughness · processed_parquet · etc
-  ├─ {프로젝트}/{부품}/CAD_Files/
-  └─ 공구 마스터.csv                 # 공구 마스터 보관본 (반영할 때마다 DB 내용으로 덮어씀)
+  ├─ {프로젝트}/{부품}/CAD_Files/ · STEPNC_Plans/
+  └─ 공구 마스터.xml · 공구 마스터.csv   # 공구 마스터 보관본 (반영할 때마다 DB 내용으로 덮어씀, XML 이 정본)
 
   (machining_raw_data 트리와 파일 단위로 동일 — 경로에 job_id 가 들어가지 않는다)
 ```
@@ -1147,8 +1272,8 @@ DB의 LONGBLOB 이 삽입 당시와 바이트 단위로 같은지 SHA-256 으로
 해시 재계산 로직은 `integrity.py` **한 곳만** 씁니다. 화면 쪽에서 다시 구현하면
 "ETL과 동일한 계산"이라는 검증의 근거가 깨집니다.
 
-`integrity_monitor` 가 파이프라인 기동 직후와 **30분 주기**로 XML·NC·CAD 전부를 검사해
-로그에 남깁니다.
+`integrity_monitor` 가 파이프라인 기동 직후와 **30분 주기**로 XML·NC·CAD·공정계획 원문 전부를 검사해
+로그에 남깁니다. 원문은 한 행씩 읽어 메모리에 쌓지 않습니다.
 
 ```
 [원본 복원 검증] 일치 4건 / 불일치 0건 / 검증 불가 0건 / 원본 미보존 0건
@@ -1174,7 +1299,7 @@ _restore_job_files(session, job, dest_dir, raw_root, folder_name) -> 복원한 �
 
 **복원 항목과 순서**
 
-1. XML → `XML/metadata.xml`
+1. XML → `XML/` (장비 XML 과 공정계획 사본. 종류를 가려 각각 되돌린다)
 2. NC → `NC/{프로그램명}.nc`
 3. TDMS → `TDMS/`
 4. 로그 → `Log/`
@@ -1182,8 +1307,13 @@ _restore_job_files(session, job, dest_dir, raw_root, folder_name) -> 복원한 �
 6. etc → `etc/`
 7. Part 레벨 CAD → `{raw_root}/{프로젝트}/{부품}/CAD_Files/`
 8. Parquet → `processed_parquet/`
+9. Part 레벨 공정계획 → `{raw_root}/{프로젝트}/{부품}/STEPNC_Plans/` (`restore_part_stepnc_plans`)
 
 각 항목은 Vault 경로를 먼저 보고, 없으면 **DB BLOB 에서 복원**합니다.
+
+> 공정계획은 **내용이 그 계획과 같은 것만** 되돌립니다(`plan_xml_hash` 비교). 이름이 같은 다른 판이나 깨진 파일을 되돌리면
+> 다시 수집할 때 다른 계획이 됩니다. Job 이 없는 계획도 되돌립니다. 전체 복구 ZIP 에는 `공구 마스터.xml` 도 들어갑니다.
+> Job 과 계획의 연결은 Job `XML/` 의 계획 사본이 정하므로, 폴더를 되돌려 다시 수집하면 같은 연결이 나옵니다.
 
 ### 9.2 멱등성
 
@@ -1493,13 +1623,18 @@ def load_data(query, params=None): ...
 | 메뉴 | 모듈 | 기능 |
 | :--- | :--- | :--- |
 | 홈 | `home_view.py` | 브랜드 헤더 + Quick Access 카드 8개 |
-| 데이터 삽입 | `data_upload.py` | CAD/XML/NC/TDMS/Log/조도 수동 업로드 |
+| 데이터 삽입 | `data_upload.py` · `plan_upload.py` | CAD/NC/TDMS/Log/조도 수동 업로드 · 공정계획 선등록 · Job 이 따를 계획 고르기 |
 | 데이터 다운로드 | `download_center.py` | 프로젝트▸Part▸Job 드릴다운 ZIP |
 | Job 워크스페이스 | `job_workspace.py` + `filters.py` | 검색·분석·편집·삭제 |
-| 계층형 마스터 데이터 | `master_tree.py` | ISO 14649 트리 + CAD 뷰어 |
-| 공구 마스터 | `tool_master.py` | ISO 14649 형식 파일 전체 교체 · CSV 내려받기 · 장착/미장착 목록 |
-| DB 테이블 | `db_explorer.py` | 14개 테이블 조회·편집·CSV |
+| 계층형 마스터 데이터 | `master_tree.py` · `toolpath_view.py` | ISO 14649 트리(NC · 공정계획) + 툴패스 2D/3D + CAD 뷰어 |
+| 공구 마스터 | `tool_master.py` | CSV · XLSX · XML 전체 교체 · 공구 하나 추가 · CSV/XML 내려받기 · 장착/미장착 목록 |
+| DB 테이블 | `db_explorer.py` | 18개 테이블 조회·편집·CSV (원문 칸은 한 행씩 내려받기) |
 | 시스템 백업/복구 | `recovery.py` | 전체 복구 ZIP |
+
+**데이터 삽입의 공정계획** — 화면은 `workplan` · `job.workplan_id` 를 직접 쓰지 않습니다. 계획 파일을 `STEPNC_Plans/` 나
+Job `XML/` 에 놓고, 등록과 연결은 수집기와 같은 코드가 합니다. 저장하기 전에 `foresee_plan()` 으로 결과(새로 등록 / 이미 있음 /
+수정본으로 교체)를 알립니다. 계획을 고른 Job 은 NC 없이 TDMS 만으로 만들 수 있고, 고르지 않으면 예전처럼 TDMS 와 NC 가
+모두 있어야 합니다.
 
 ### 11.3 Job 워크스페이스
 
@@ -1540,6 +1675,7 @@ TDMS 카드 상단에 가공 구간 판별 요약을 한 줄로 표시합니다.
 - **Job 까지 선택**하면 그 Job 에 **실제로 존재하는 유형만** 버튼으로 나타나고(파일 개수 표시),
   유형별 또는 개별 파일로 받을 수 있습니다.
 - 원본 폴더가 없는 Job 은 Vault/DB 에서 자동 조달하며, 로컬 디스크로 원본 복원도 가능합니다.
+- 일괄 ZIP 에는 등록된 공정계획(기본으로 켜짐), NC 로 만든 공정계획 XML, 공구 마스터 XML 을 더 넣을 수 있습니다.
 
 유형 분류는 확장자 기준이며 위에서부터 먼저 맞는 것으로 정해집니다:
 메타데이터(XML) → NC → TDMS → 표면조도 → 장비로그 → Parquet → CAD → 기타
@@ -1552,6 +1688,8 @@ TDMS 카드 상단에 가공 구간 판별 요약을 한 줄로 표시합니다.
 표를 직접 편집해 저장하면 **Root 계정 재인증** 다이얼로그를 거칩니다. 인증된 자격으로
 임시 엔진을 만들어 `UPDATE`/`INSERT`/`DELETE` 를 실행하며, **값은 모두 바인딩 파라미터**이고
 식별자(테이블·컬럼)만 보간합니다.
+
+XML 원문 · LONGBLOB · 비밀번호와 세션 토큰의 해시는 조회 SQL 에 넣지 않습니다. 원문은 행을 골라 하나씩 내려받습니다.
 
 ### 11.6 3D CAD 뷰어 (`cad_viewer_component.py`)
 
@@ -1638,7 +1776,7 @@ python tools/run_system.py
 | :--- | :--- | :--- |
 | 가공 데이터 DB (`--db`) | 공구 · 계정을 뺀 모든 테이블과 뷰 DROP → `create_all` 로 다시 만듦 | 공구 목록 · 로그인 계정 |
 | 스토리지 (`--storage`) | `data/machining_raw_data` · `data/processed_data` · `data/failed_data` 내용 (루트 폴더 유지) | 원본 백업 보관소 |
-| 공구 목록 (`--tools`) | `tool` 행 전부(AUTO_INCREMENT 1 로) + 감시 폴더 루트의 공구 마스터 파일 | 보관소의 `공구 마스터.csv`, 가공 이력의 T번호 |
+| 공구 목록 (`--tools`) | `tool` 행 전부(AUTO_INCREMENT 1 로) + 감시 폴더 루트의 공구 마스터 파일(`.xml` 포함) | 보관소의 `공구 마스터.xml` · `.csv`, 가공 이력의 T번호 |
 
 - **어떤 항목을 골라도 지우지 않는 것**: 원본 백업 보관소, 로그인 계정(`app_user` · `app_session` ·
   `app_pending_signup`). 예전에는 DB 초기화가 모든 테이블을 DROP 해 계정까지 사라졌고, 그러면 모두가
@@ -1722,6 +1860,13 @@ tdms_files/Job_{job_id}/...           <- job_id 로만 묶여 있다
 | `verify_tool_csv.py` | **단독 실행** | 공구 CSV · `models.Tool` · 실제 tool 테이블 대조 (임시 테이블, 실제는 읽기만) |
 | `verify_reset.py` | **단독 실행** | 초기화를 시험용 스키마 `orcus_reset_selftest` 에서 실제로 돌려 봄 (실제 DB 는 읽기만, 끝나면 스키마 삭제) |
 | `test_setup_target.py` | `pytest` | 설치 마무리: `.env` 쓰기 · `my.ini` · 입력 검사 · `sc` 출력 해석 · Setup 과의 약속 (MySQL 없음) |
+| `test_xml_safe.py` · `test_iso14649_tool_schema.py` · `test_iso14649_plan_schema.py` | `pytest` | 안전한 XML 읽기 · 두 해시 · XSD 와 템플릿 · 예제 |
+| `test_tool_xml.py` · `test_tool_master_xml.py` · `test_tool_master_screen.py` | `pytest` | 공구 XML 왕복 · 정본 · 인서트/홀더 승계 · 화면 |
+| `test_stepnc_xml_parser.py` · `test_stepnc_preview.py` · `test_stepnc_recovery.py` | `pytest` | 공정계획 적재와 연결(파일 도착 순서 24가지) · 등록 전 예고 · 복원과 무결성 |
+| `test_plan_screens.py` · `test_plan_views.py` · `test_api_xml_endpoints.py` · `test_api_serializers.py` | `pytest` | 공정계획 화면 · 계층/다운로드/DB 화면 · REST API |
+| `test_job_folders.py` · `test_job_nc.py` · `test_schema_patch.py` | `pytest` | 폴더 하나 = Job 하나 · Job 마다 자기 NC · 스키마 보정 |
+| `verify_schema_patch.py` · `verify_tool_master_xml.py` · `verify_stepnc_plan.py` · `verify_job_folders.py` | **단독 실행** | 위 규칙을 실제 MySQL 의 시험용 스키마에서 확인 (실제 DB 는 읽기만) |
+| `verify_e2e_stepnc_xml.py <설치 폴더>` | **단독 실행** | **시험용 설치본**에서 등록 → Job 연결 → 내보내기 → 보관소 복원까지. 시험용 설치본이 아니면 시작하지 않음 (15.7) |
 
 ```bash
 python -m pytest backend/tests/test_nc_parser.py backend/tests/test_nc_workingstep_sync.py backend/tests/test_controller_integration.py -q
@@ -1753,6 +1898,8 @@ python backend/tests/verify_e2e_cutting_conditions.py
 | 단일 워커 스레드 | 파서가 같은 Job 행을 동시에 건드리는 경합 제거 |
 | 파일 종류 판정을 폴더 우선으로 | 확장자만 보면 `.csv` 가 조도인지 로그인지 알 수 없음 |
 | 로그 파서의 헤더 검증 | 아무 `.log` 나 받으면 통계가 0으로 덮어써짐 (실제 사고) |
+| Job 과 계획의 연결을 Job `XML/` 의 파일로만 | DB 에만 적으면 폴더로 되돌려 다시 수집했을 때 연결이 사라진다 |
+| XML 원문을 `MEDIUMTEXT` 로, 자주 거르는 값은 컬럼으로 | MySQL 에는 XML 타입이 없다. 화면과 조회는 컬럼으로 하고 원문은 내려받을 때만 읽는다 |
 
 ### 14.2 알려진 제약
 
@@ -1776,6 +1923,7 @@ python backend/tests/verify_e2e_cutting_conditions.py
    양쪽에 반영하세요. 한쪽만 고치면 수집은 되는데 복구가 안 됩니다.
 2. **DB 컬럼을 추가하나?** → `models.py` 와 `schema_patch.PENDING_COLUMNS` 둘 다 고치세요.
    후자를 빠뜨리면 기존 DB 에서 기동할 때 컬럼이 없어 터집니다.
+   원문처럼 큰 칸은 `deferred()` 로 선언하고 `api/serializers.py` 의 제외 목록에도 넣으세요. 빠뜨리면 목록 화면이 행마다 다시 읽습니다.
 3. **같은 세션에서 방금 추가한 행을 조회하나?** → `db.flush()` 를 먼저 부르세요.
 4. **컨트롤러에 토글을 추가하나?** → `pipeline_control.DEFAULT_CONFIG`,
    `app_config.h` 의 키 목록, 컨트롤러 UI 세 곳을 맞추세요.
@@ -1783,6 +1931,7 @@ python backend/tests/verify_e2e_cutting_conditions.py
 6. **파이썬 패키지를 추가하나?** → `tools/requirements.txt` 와 `installer/requirements-runtime.txt` 둘 다 고치고
    (`setup_target.REQUIRED_MODULES` 와 `build_installer.RUNTIME_SMOKE` 에도 넣으면 설치 때 검사됩니다),
    설치 파일을 다시 만드세요. 빠뜨리면 설치한 PC 에서만 그 기능이 import 오류로 죽습니다.
+7. **Workplan 의 신원이나 워킹스텝을 고치나?** → `is_protected_plan()` 을 먼저 물으세요. 공정계획의 행은 XML 만 고칩니다.
 
 ---
 
@@ -1817,7 +1966,9 @@ LZMA2 솔리드 압축 뒤 약 130 MB. `.env` · `data\` · 보관소는 담지 
 - **담은 MySQL 을 실제로 띄워 본다** — 영문 임시 폴더에 복사해 `--initialize-insecure` → 기동 → 질의 → 종료.
   빠진 파일은 설치한 PC 가 아니라 여기서 걸립니다 (`--skip-mysql-selftest` 로 건너뜀).
 - **패키지 자체 시험 코드(`tests/`)는 뺀다** — numpy · pandas · scipy · pyarrow. 실행에 쓰이지 않습니다.
-- **런타임은 파이썬 판 + 패키지 목록이 같으면 다시 만들지 않는다** (`.build-stamp`, `--rebuild-runtime`).
+- **런타임은 파이썬 판 + 패키지 목록이 같으면 다시 만들지 않는다** (`.build-stamp`, `--rebuild-runtime`). 목록이 바뀌면
+  저절로 다시 만듭니다. 만든 뒤 `RUNTIME_SMOKE` 로 불러 보는데, `lxml` 은 XSD 검증과 정규형 결과까지 봅니다.
+- **`docs/schemas/` 를 함께 담는다** — XSD 와 빈 템플릿은 프로그램이 실행 중에 읽습니다.
 
 ### 15.3 설치 순서
 
@@ -1842,6 +1993,9 @@ LZMA2 솔리드 압축 뒤 약 130 MB. `.env` · `data\` · 보관소는 담지 
 - **모든 단계는 다시 실행해도 같다** — 초기화된 데이터 폴더는 재사용, `CREATE DATABASE IF NOT EXISTS`,
   `create_all`(없는 테이블만), 공구 목록은 비어 있을 때만 넣습니다. 지우는 일은 하지 않습니다. 그래서 실패한 뒤
   설치 프로그램을 다시 실행하면 이어서 설정되고, 업그레이드도 같은 단계를 그대로 부릅니다.
+- **예전 판에서 올리면** `schema` 단계가 빠진 컬럼을 더하고(`ensure_schema`), 공구마다 `spec_xml` 을 채우고, 보관소의
+  `공구 마스터.xml` 을 만듭니다. `verify` 는 컬럼이 빠졌거나 XSD 를 읽을 수 없으면 실패로, XML 이 빈 공구나 정본이 없으면
+  주의로 알립니다.
 - **설치 단계는 방금 쓴 `.env` 만 본다** — Setup 을 띄운 셸에 `DB_*` 가 남아 있으면(개발 PC 의 터미널 등)
   dotenv 는 그 값을 덮어쓰지 않습니다(`override=False`). 실제로 시험 중에 설치 단계가 개발 PC 의 실제 DB 를
   바라본 일이 있어(쓰기는 없었음), `.env` 의 값으로 덮어쓰고 `.env` 에 없는 키는 지우게 했습니다. 거꾸로 Windows
@@ -1893,9 +2047,11 @@ LZMA2 솔리드 압축 뒤 약 130 MB. `.env` · `data\` · 보관소는 담지 
   이 판으로 무인 설치 → 동봉 런타임만으로 앱 · 대시보드 · 컨트롤러 · 관리 창 실행 → 보관소 원본으로 수집기가 DB 와
   parquet 을 채우는 흐름 → 업그레이드 → 제거(데이터 남김) → 같은 데이터로 재설치 → 제거(데이터 삭제) → 기존 MySQL
   모드 → 설치 마법사 화면(감지 · 입력 검사 · 진행 문구)을 확인했습니다.
+- **XML 전체 흐름** — 시험용 판을 설치한 뒤 `python backend/tests/verify_e2e_stepnc_xml.py <설치 폴더>` 를 돌립니다.
+  예전 판의 시험용 설치 위에 새 판을 덮어 설치하고 돌려야 컬럼 추가와 채우기까지 지납니다.
 - **정식 판에서만 도는 부분** — 서비스 등록 · 방화벽 규칙 · VC++ 런타임 설치는 관리자 권한이 있어야 해서 시험용 판으로는
   돌지 않습니다. 실제 설치할 PC(또는 빈 Windows 가상 머신)에서 한 번 설치해 보고 `logs\install.log` 를 확인하세요.
 
 ---
 
-*이 문서는 V2.3.5 기준입니다. 코드를 고치면 해당 절도 함께 갱신해 주세요.*
+*이 문서는 V3.4.0 기준입니다. 코드를 고치면 해당 절도 함께 갱신해 주세요.*

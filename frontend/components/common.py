@@ -30,3 +30,20 @@ def load_data(query, params=None):
     return pd.read_sql(text(query), con=engine)
 
 
+def per_upload(slot, upload, compute, keep=4, spinner=None):
+    """업로드한 파일 하나에 대한 계산 결과를 세션에 기억한다 (file_id 기준).
+
+    st.cache_data 를 쓰지 않는 이유: 업로드가 끝나면 목록을 새로 보이려고 캐시를 모두 비우는데
+    (st.cache_data.clear), 그때 수백 MB TDMS 를 다시 읽게 된다. 세션 값은 그 영향을 받지 않는다.
+    spinner: 처음 계산할 때만 띄울 안내 (다시 그릴 때는 기억한 값을 바로 쓴다).
+    """
+    memo = st.session_state.setdefault(slot, {})
+    if upload.file_id not in memo:
+        if spinner:
+            with st.spinner(spinner):
+                memo[upload.file_id] = compute(upload)
+        else:
+            memo[upload.file_id] = compute(upload)
+        while len(memo) > keep:
+            memo.pop(next(iter(memo)))
+    return memo[upload.file_id]

@@ -10,7 +10,7 @@
     archive_vault/
       {Project}/{Part}/{JobID}/XML · NC · TDMS · Log · Surface_Roughness
                               /processed_parquet · etc
-      {Project}/{Part}/CAD_Files/
+      {Project}/{Part}/CAD_Files/ · STEPNC_Plans/
       공구 마스터.xml · 공구 마스터.csv
 
 왜 바꿨나
@@ -34,6 +34,7 @@ import os
 
 import job_layout
 from vault_manager import get_abs_vault_path
+from xml_safe import peek_root_tag
 
 
 def _segments(source_folder):
@@ -74,6 +75,13 @@ def cad_dir_rel(project_code, part_name):
     if not project_code or not part_name:
         return None
     return f"{project_code}/{part_name}/{job_layout.CAD_DIR}"
+
+
+def stepnc_dir_rel(project_code, part_name):
+    """'{Project}/{Part}/STEPNC_Plans' — 공정계획은 가공하기 전에 넣어 둘 수 있어 Part 레벨에 있다."""
+    if not project_code or not part_name:
+        return None
+    return f"{project_code}/{part_name}/{job_layout.STEPNC_DIR}"
 
 
 def kind_dir_rel(source_folder, kind):
@@ -120,8 +128,8 @@ def job_dir_abs(source_folder):
 # ---------------------------------------------------------------------------
 # 파일 찾기 — 분류 폴더 우선, 없으면 Job 루트 (job_layout.find_files 와 같은 규칙)
 # ---------------------------------------------------------------------------
-def find_in_job(source_folder, kind, extensions, preferred_name=None):
-    """보관소의 Job 폴더에서 해당 분류의 파일 하나를 찾는다.
+def find_in_job(source_folder, kind, extensions, preferred_name=None, accept=None):
+    """보관소의 Job 폴더에서 해당 분류의 파일 하나를 찾는다. accept 를 주면 그 함수가 참인 파일만 본다.
 
     preferred_name(대개 원본 파일명)이 있으면 그것을 먼저 고른다. 보관소가 원본 이름을
     그대로 쓰므로 대개 바로 맞지만, 못 찾으면 분류 폴더를 훑어 첫 파일을 돌려준다.
@@ -129,7 +137,7 @@ def find_in_job(source_folder, kind, extensions, preferred_name=None):
     job_dir = job_dir_abs(source_folder)
     if not job_dir or not os.path.isdir(job_dir):
         return None
-    found = job_layout.find_files(job_dir, kind, extensions)
+    found = [p for p in job_layout.find_files(job_dir, kind, extensions) if accept is None or accept(p)]
     if not found:
         return None
     if preferred_name:
@@ -165,8 +173,23 @@ def _sf(job_or_sf):
     return getattr(job_or_sf, "source_folder", job_or_sf)
 
 
-def find_job_xml(job_or_sf, raw_path=None):
-    return find_in_job(_sf(job_or_sf), job_layout.XML_DIR, (".xml",), raw_path)
+def is_xml_kind(path, kind):
+    """XML 파일의 맨 바깥 태그가 kind 인지. "WorkModel" 은 장비 XML, "step_nc_plan" 은 공정계획이다."""
+    try:
+        return peek_root_tag(path) == kind
+    except OSError:
+        return False
+
+
+def find_job_xml(job_or_sf, raw_path=None, kind=None):
+    """보관소의 Job 폴더에 있는 XML. XML/ 에는 장비 XML 과 공정계획 사본이 함께 있으므로 kind 로 가려 찾는다 (is_xml_kind)."""
+    return find_in_job(_sf(job_or_sf), job_layout.XML_DIR, (".xml",), raw_path,
+                       accept=(lambda path: is_xml_kind(path, kind)) if kind else None)
+
+
+def find_workplan_stepnc_xml(raw_path):
+    """공정계획 원문의 보관본. 원본(부품 폴더의 파일이나 Job XML/ 의 사본)과 같은 상대경로에 있다."""
+    return abs_if_exists(vault_rel_for_raw(raw_path))
 
 
 def find_job_nc(job_or_sf, raw_path=None):

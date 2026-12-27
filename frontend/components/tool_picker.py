@@ -41,7 +41,8 @@ def called_summary(info):
 def render_tool_picker(called, existing, key_prefix, disabled=False, confirm_untouched=True):
     """T번호마다 공구를 고르는 상자를 그리고, 저장할 지정 {T번호: tool_id 또는 None} 을 돌려준다.
 
-    called    {T번호: {"steps", "spindle", "feed"}} (가공 순서)
+    called    {T번호: {"steps", "spindle", "feed"}} (가공 순서). 공정계획에서 온 번호면 "planned"(계획의 공구 제원들)도 있어,
+              고른 공구가 계획과 다르면 상자 아래에 알린다
     existing  이미 저장된 지정 (tool_assignment.load_assignments)
     confirm_untouched
               True(업로드 화면): 아직 지정이 없는 번호는 손대지 않았어도 '보고 확인한 것' 으로 담는다.
@@ -81,6 +82,10 @@ def render_tool_picker(called, existing, key_prefix, disabled=False, confirm_unt
         with columns[i % 2]:
             choice = st.selectbox(title, options, index=index, format_func=_label,
                                   key=f"{key_prefix}_tool_{number}", disabled=disabled)
+            matches_plan, why = ta.compare_with_plan(info.get("planned"), tools.get(choice))
+            if matches_plan is not None:
+                st.caption(":material/check_circle: 공정계획의 공구와 같습니다" if matches_plan
+                           else f":orange[:material/warning: 공정계획의 공구와 다릅니다 — {why}]")
         if choice != options[index] or (current is None and confirm_untouched):
             picks[number] = choice
     return picks
@@ -118,6 +123,9 @@ def render_job_tools(job_id):
         st.caption("— 이 Job 에서 쓴 T번호에 연결된 공구가 공구 마스터에 없습니다.")
         return
     st.dataframe(table, hide_index=True, width="stretch")
+    different = [f"{r['tool_code'] or r['tool_number']} ({r['plan_mismatch_reason']})" for r in rows if r["matches_plan"] is False]
+    if different:
+        st.caption(f":orange[:material/warning: 공정계획의 공구와 다릅니다 — {' / '.join(different)}]")
     missing = [r["tool_code"] or str(r["tool_number"]) for r in rows if not r.get("spec")]
     if missing:
         st.caption(f"공구 마스터에 연결된 공구가 없는 T번호: {', '.join(missing)}")

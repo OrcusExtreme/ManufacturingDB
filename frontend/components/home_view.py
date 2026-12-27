@@ -24,7 +24,7 @@ def render_home_view(on_navigate, show_erd_dialog_fn):
 
     with col_title:
         st.markdown("<h1 style='margin:0; padding:0;'>공작기계지능화실험실 제조 DB 대시보드</h1>", unsafe_allow_html=True)
-        st.caption("v3.3.5")
+        st.caption("v3.4.0")
 
     st.divider()
 
@@ -59,7 +59,7 @@ def render_home_view(on_navigate, show_erd_dialog_fn):
     with r1_c4:
         with st.container(border=True):
             st.markdown("##### :material/cloud_upload: 데이터 삽입")
-            st.caption("TDMS·NC(필수), 장비 로그·조도 CSV(선택) 수동 업로드")
+            st.caption("TDMS·NC·장비 로그·조도 업로드, 공정계획(STEP-NC XML) 선등록")
             if st.button("바로가기 →", key="qa_data_upload", width="stretch"):
                 on_navigate("데이터 삽입")
 

@@ -1,4 +1,4 @@
-"""공정계획 XML(parsers/stepnc_xml_parser.py)의 적재 · 연결 · 내보내기를 실제 MySQL 로 검증한다.
+"""공정계획 XML(parsers/stepnc_xml_parser.py)의 적재 · 연결 · 내보내기 · 복원을 실제 MySQL 로 검증한다.
 
 실제 DB 는 **읽기만** 한다. 같은 서버에 시험용 스키마(orcus_stepnc_selftest_<번호>)를 만들었다가 지운다. 감시 폴더와
 보관소는 임시 폴더로 바꿔 쓴다.
@@ -9,10 +9,11 @@
   1. 실제 DB 의 모든 NC Workplan 을 공정계획 XML 로 내보내면 규격에 맞고, 다시 읽은 워킹스텝 20개 열이 DB 와 같다
   2. 실제 부품과 같은 이름 · 같은 프로그램의 공정계획을 넣어도 원래 있던 Workplan · Job · 워킹스텝이 그대로다
   3. 같은 계획을 두 곳에서 동시에 넣어도 한 행만 생긴다
-  4. test_stepnc_xml_parser.py 의 시험 전부(파일 도착 순서 24가지 포함)를 인메모리 SQLite 대신 MySQL 로 돌린다
+  4. 공정계획 시험 전부를 인메모리 SQLite 대신 MySQL 로 돌린다: 적재(파일 도착 순서 24가지 포함), 복원 · 복구 ZIP · 무결성,
+     등록 전의 예고, 대시보드 화면(데이터 삽입 · 마스터 데이터 · 다운로드 · DB 테이블), REST API
   5. 실제 DB 가 시작 때와 같다
 
-4번은 2~3분 걸린다. 여러 창에서 나눠 돌리려면 몇 번째 묶음인지 준다 (1~3번은 1/n 에서 한다). 묶음마다 스키마가 따로다.
+4번은 4~5분 걸린다. 여러 창에서 나눠 돌리려면 몇 번째 묶음인지 준다 (1~3번은 1/n 에서 한다). 묶음마다 스키마가 따로다.
 
     python backend/tests/verify_stepnc_plan.py 1/4
 """
@@ -44,6 +45,8 @@ from xml_safe import safe_xml_parser
 
 SCRATCH = f"orcus_stepnc_selftest_{os.getpid()}"
 COPIED = ("part", "tool", "workplan", "workingstep", "job", "job_tool_assignment", "workplan_file_archive")
+PLAN_TESTS = ("test_stepnc_xml_parser", "test_stepnc_recovery", "test_stepnc_preview", "test_plan_screens", "test_plan_views",
+              "test_api_xml_endpoints")
 live_engine = dbmod.engine
 LIVE_DB = live_engine.url.database
 assert LIVE_DB and LIVE_DB != SCRATCH
@@ -184,7 +187,8 @@ def main(part=1, parts=1):
             with_live_rows()
         print(f"\n[4] 시험을 MySQL 로 ({part}/{parts})")
         code = pytest.main(["-p", "no:cacheprovider", "-q", "--tb=short", "--show-capture=no", "-W", "ignore",
-                            os.path.join(tests_dir, "test_stepnc_xml_parser.py")], plugins=[OnMySql(part, parts)])
+                            *(os.path.join(tests_dir, f"{name}.py") for name in PLAN_TESTS)],
+                           plugins=[OnMySql(part, parts)])
         check("시험이 모두 통과", code == 0)
     finally:
         scratch.dispose()

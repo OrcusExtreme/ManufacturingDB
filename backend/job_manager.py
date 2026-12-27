@@ -643,12 +643,27 @@ def bind_job_to_stepnc_plan(db, job, workplan):
     if job.machining_window:
         from tdms_alignment import window_with_plan
         files = job_nc_files(job, workplan.program_code)
-        job.machining_window = window_with_plan(job.machining_window, workplan.program_code,
-                                                _file_sha256(files[0]) if files else None)
+        job.machining_window = window_with_plan(job.machining_window, nc_sha256=_file_sha256(files[0]) if files else None,
+                                                **plan_window_values(workplan))
     db.flush()
     print(f"    - [Job Manager] Job {job.job_id} 을(를) 공정계획 Workplan {workplan.workplan_id} "
           f"({workplan.program_code}) 에 연결했습니다.")
     return True
+
+
+def plan_window_values(workplan):
+    """가공 구간(job.machining_window)에 적는 공정계획의 값. 공정계획이 아니면 빈 dict.
+
+    계획 절삭 거리는 실측 칸(job.cutting_moving_distance)에 넣지 않는다. 한 칸에 실측과 계획이 Job 마다 다르게 들어가면
+    둘을 비교할 수 없다. 거리를 모르는 스텝이 있으면 합을 적지 않는다. 아는 것만 더하면 계획이 실제보다 짧아 보인다.
+    """
+    if not is_protected_plan(workplan):
+        return {}
+    values = {"plan_program": workplan.program_code, "plan_reference": "stepnc_xml"}
+    distances = [step.cutting_distance for step in workplan.workingsteps]
+    if distances and None not in distances:
+        values["plan_cutting_distance"] = round(sum(distances), 1)
+    return values
 
 
 def _file_sha256(path):

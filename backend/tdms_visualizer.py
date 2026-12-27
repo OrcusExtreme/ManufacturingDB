@@ -23,7 +23,8 @@ from DB.database import SessionLocal
 from DB.models import Job, JobFileArchive, MachineLog, Workplan, WorkplanFileArchive
 from file_archive import archive_path, get_or_create_job_archive
 from integrity import sha256_bytes
-from job_manager import is_protected_plan, job_nc_files, job_program, known_program, lock_part
+from job_manager import (is_protected_plan, job_nc_files, job_program, known_program, lock_part,
+                         plan_window_values)
 import vault_layout
 from vault_manager import archive_file, get_abs_raw_data_path, get_rel_raw_data_path
 
@@ -398,8 +399,8 @@ def _apply_window_to_job(job, result, cnc_frame, db=None, nc_data=None, tdms_pat
                 m_log.stats_source = "TDMS"
 
     window.nc_sha256 = sha256_bytes(nc_data) if nc_data is not None else None
-    if is_protected_plan(job.workplan):
-        window.plan_program = job.workplan.program_code
+    for key, value in plan_window_values(job.workplan).items():
+        setattr(window, key, value)
 
     # 점프 횟수·합까지 채운 뒤에 적는다 (JSON 칸은 새 dict 를 넣어야 바뀐 것으로 친다)
     job.machining_window = {**window.to_dict(), "daq_sync": result.sync.to_dict()}

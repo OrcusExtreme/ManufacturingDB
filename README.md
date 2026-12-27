@@ -10,12 +10,13 @@
   <a href="https://www.sqlalchemy.org/"><img src="https://img.shields.io/badge/SQLAlchemy-2.0%2B-red.svg" alt="ORM" /></a>
   <a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-1.61%2B-FF4B4B.svg" alt="Frontend" /></a>
   <a href="https://www.iso.org/"><img src="https://img.shields.io/badge/Standard-ISO%2014649%20(STEP--NC)-green.svg" alt="Standard" /></a>
-  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.5-brightgreen.svg" alt="Release" /></a>
+  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.4.0-brightgreen.svg" alt="Release" /></a>
 </p>
 
 공작기계지능화실험실(Machine Tool Intelligence Lab)의 **통합 제조 데이터베이스 및 가공 데이터 분석 시스템**입니다.  
 공작기계(CNC) 가공 과정에서 발생하는 이기종 데이터(NC 프로그램, 12.8kHz 고주파 NI TDMS 센서·CNC 데이터, 10Hz 장비 로그, 표면 조도 프로파일 CSV, 3D CAD 모델)를 Watchdog 기반으로 자동 감시·수집·파싱하여 **ISO 14649(STEP-NC) 표준 기반 RDBMS**에 정규화 적재하고, 분석용 웹 대시보드와 외부 연동용 REST API를 제공합니다.
 가공 요약(가공 시작·종료, 절삭시간, 이동거리, 완료 여부)은 **TDMS + NC 두 파일**로 계산하며, 장비 로그는 장비 계산값을 남길 때만 쓰는 선택 입력입니다. 장비가 수집 폴더에 넣는 XML 메타데이터는 보관하고 빈 칸만 보충합니다.
+공구 마스터와 밀링 공정계획(Workplan · Workingstep)은 **ISO 14649 XML 파일**로도 넣고 내려받을 수 있습니다. 공정계획을 먼저 등록해 두고, 그 계획을 따른 가공을 TDMS 만으로 기록해 계획과 실제를 비교합니다.
 
 ---
 
@@ -26,6 +27,10 @@
 - `Part(부품)` ➔ `Workplan(NC 가공계획)` ➔ `Workingstep(단위공정: 가공 형상 · 공정 · 절삭조건 · 공구 단위)` ↔ `Tool(공구 마스터)` 구조의 계층형 공정 모델링
 - **ISO 14649 기준 단위 공정(Workingstep) 분리**: 가공 형상 · 공정(황삭/정삭)과 전략 · 절삭조건(S·F) · 공구가 같은 이어진 절삭 패스를 한 행으로. 가공 형상은 실제 공구 지름으로 깎인 자리를 소재 격자(Z-map)로 따라가 판별(한 덩어리로 판 패스들 = 한 형상)하고, 형상 분류(slot · step · planar_face · closed/open_pocket · round_hole — 부품의 소재 크기로 둘레의 벽 · 열림을 보고 판단, 소재 크기가 없으면 기록하지 않음)·크기, 축방향/반경 절입(ap·ae), 제거 체적, 패스별 경로(NC 줄 · 위치)를 자동 추출 ([분리 규칙](#4-워킹스텝-분리-규칙-nc))
 - 동일 Workplan 조건에서 반복 수행되는 실험 가공 차수(`Job`)의 1:N 이력 관리
+- **ISO 14649 XML 입출력** ([규칙](#5-iso-14649-xml-공구--공정계획)):
+  - 공구: 공구 종류마다 있는 칸이 다른 XML(ISO 14649-111). CSV 에는 없는 인서트 · 홀더 · 추천 절삭조건까지 기록. 종류별 빈 템플릿 31종 제공
+  - 공정계획: 사람이나 CAPP 이 만든 STEP-NC XML(ISO 14649-10 · 11)을 가공 전에 등록. 셋업, 가공 여유, 계획한 공구, 툴패스 좌표를 NC 없이 기록
+  - NC 로 만든 기존 Workplan 도 같은 XML 로 내보내기. 넣기 전과 내보낼 때 모두 규격(XSD)으로 검사하고, 틀린 곳은 줄 번호와 까닭을 한국어로 안내
 
 ### 2. 가공 차수별 공구 지정 및 환경 데이터 자동 수집
 - **Job별 실제 사용 공구 지정 (`job_tool_assignment`)**:
@@ -45,7 +50,7 @@
 
 ### 4. 실시간 자동 수집 파이프라인
 - `machining_raw_data/` 디렉터리 내 신규 파일 유입 시 파일 락(Lock) 해제를 감지하여 자동 파싱 트리거 (Watchdog)
-- 자료 유형별 파서 자동 분기 (`XML`, `TDMS`, `NC`, `Log`, `CSV`, `STEP`/`STL`)
+- 자료 유형별 파서 자동 분기 (`XML`, `TDMS`, `NC`, `Log`, `CSV`, `STEP`/`STL`). XML 은 맨 바깥 태그로 장비 기록 · 공정계획 · 공구 마스터를 구별
 - **디렉터리 자동 정돈**: 수집 폴더 내 투입된 파일을 확장자 규칙에 따라 `XML/`, `Log/`, `TDMS/`, `NC/` 하위 디렉터리로 자동 분류 (`backend/job_layout.py`)
 - **TDMS 파싱 최적화**: 메모리 가용량 기반의 단일 패스(Single-pass) 읽기와 지연 로딩 전환을 통해 대용량 센서 파일 파싱 속도 개선
 - 백그라운드 변환 데몬(`tdms_visualizer.py`)을 통한 시간 도메인 지표 및 FFT 주파수 스펙트럼 Parquet 자동 생성
@@ -60,7 +65,8 @@
 ### 6. Streamlit 기반 웹 통합 대시보드 (Port 8501)
 - 가공 차수(Job) 다차원 필터링 및 상세 분석 (Plotly 기반 센서 Envelope, FFT, 3D CAD Z-up 뷰어, 표면조도 프로파일, 실제 사용 공구 현황)
 - 데이터 수동 업로드, 메타데이터/가공환경/품질검사/사용공구 매핑 입력 일원화
-- ISO 14649 공정 트리 조회 및 공구 마스터(장착/미장착) 일괄 관리
+- ISO 14649 공정 트리 조회(공정계획의 툴패스 2D/3D 그림 포함) 및 공구 마스터(장착/미장착) 일괄 관리 · 개별 추가
+- 공정계획 XML 선등록(저장 전 미리보기 · 처리 결과 예고)과, 등록된 계획 + TDMS 만으로 Job 생성
 - 인터랙티브 ERD 기반 테이블 탐색기 및 데이터 드릴다운 ZIP 다운로드 지원
 - PBKDF2-HMAC-SHA256 해시 기반 로컬 인증 및 세션 영속화
 
@@ -68,6 +74,7 @@
 - 외부 시스템, 연계 분석 장비 및 AI/LLM 파이프라인 연동을 위한 FastAPI 기반 RESTful 서비스
 - **전체 데이터 익스포트 (`GET /api/v1/export/all`)**: 15개 테이블의 전체 가공 및 계측 데이터를 단일 JSON으로 추출
 - **계층형 프로필 조회 (`GET /api/v1/jobs/{job_id}/full`)**: 공정 계획, 공구 매핑, 로그, 조도, 품질 데이터를 계층 구조의 단일 컨텍스트로 제공
+- **ISO 14649 XML 내려받기**: 공정계획(`/workplans/{workplan_id}/xml`), 공구 하나(`/tools/{tool_id}/xml`), 공구 마스터 전체(`/tools/export/xml`), 빈 템플릿(`/tools/templates/{iso14649_class}`) — [전체 목록](#5-iso-14649-xml-공구--공정계획)
 - **OpenAPI / Swagger UI (`http://localhost:8000/docs`)**: 인터랙티브 API 문서 및 스키마 명세 지원
 
 ---
@@ -93,6 +100,7 @@
          ▼
    data/machining_raw_data/{Project}/{Part}/
         ├─ CAD_Files/                      ← Part 수준 3D 도면 파일
+        ├─ STEPNC_Plans/                   ← Part 수준 공정계획 XML (가공 전에 등록)
         └─ {JobID}/ XML · Log · TDMS · NC · Surface_Roughness · etc · processed_parquet
                                           │
                                           ▼
@@ -101,7 +109,7 @@
     ├─ job_layout.py — 확장자 기반 하위 디렉터리 자동 분류
     ├─ pipeline_control.py — 파서 활성화 상태 및 일시정지 플래그 확인
     ├─ 파싱 엔진 [parsers/]
-    │    xml · nc · tdms · log · roughness · cad  (+ job_manager · tool_inserter · tool_assignment)
+    │    xml · stepnc_xml · nc · tdms · log · roughness · cad  (+ job_manager · tool_inserter · tool_assignment)
     ├─ weather_service — 1시간 주기 미기록 Job 외기 온습도·날씨 자동 보충 (Open-Meteo)
     ├─ integrity_monitor — 30분 주기 백그라운드 SHA-256 무결성 검증
     └─ 오류 격리 ─▶ data/failed_data (DLQ)
@@ -151,7 +159,7 @@ erDiagram
 
 | 도메인 | 테이블명 | 설명 |
 | :--- | :--- | :--- |
-| **마스터 & 공정 계획** | `part`, `workplan`, `tool`, `workingstep`, `cad_file_archive` | 부품 마스터, NC 공정 계획(부품·프로그램·NC해시 복합 유니크 제약), 공구 제원(ISO 14649 분류 및 치수, 매거진 장착/재고 관리), 단위 공정 순서 및 ISO 14649 근거(가공 형상·공정·전략·Feed/Spindle·축방향/반경 절입·패스별 경로), 3D 형상 파일 관리 |
+| **마스터 & 공정 계획** | `part`, `workplan`, `tool`, `workingstep`, `cad_file_archive` | 부품 마스터, 공정 계획(NC 또는 STEP-NC XML — 출처는 `plan_source`, 부품·프로그램·해시 복합 유니크 제약), 공구 제원(ISO 14649 분류 및 치수, 매거진 장착/재고 관리, 공구별 ISO 14649 XML), 단위 공정 순서 및 ISO 14649 근거(가공 형상·공정·전략·Feed/Spindle·축방향/반경 절입·패스별 경로), 3D 형상 파일 관리 |
 | **가공 실행 & 품질** | `job`, `job_tool_assignment`, `machine_log`, `surface_roughness`, `inspection`, `env_memo` | 가공 차수 이력(가공 시간, 거리, 에러), Job별 실제 사용 공구(T번호 → 공구 마스터, 지정 당시 제원 스냅샷 보존), CNC 요약(주축 부하·회전수·이송, TDMS 기준), 다지점 표면조도 프로파일, 치수공차 판정(PASS/FAIL), 온습도(수기 입력 및 외기 자동 수집)·날씨(`weather`, `weather_source`, `weather_time`)·가공 환경 데이터 |
 | **아카이브 & 백업** | `workplan_file_archive`, `job_file_archive`, `surface_roughness_archive`, `log_file_archive` | 원본 디렉터리 경로(`*_raw_path`) 및 LONGBLOB 백업 데이터 |
 
@@ -199,7 +207,7 @@ ManufacturingDB/
 │   ├── tdms_visualizer.py            #   TDMS Parquet/FFT 변환 백그라운드 데몬
 │   ├── tdms_alignment.py             #   NC 블록 대조 가공 구간 판별, 실행 사이클(가공 시작·종료), UTC→KST 시간축 정렬
 │   ├── tool_inserter.py              #   ISO 14649 공구 마스터 검증 및 일괄 적재 (스냅샷 기반 재연결, spec_xml 백필)
-│   ├── tool_xml.py                   #   ISO 14649 공구 제원 → 클래스별 XML 직렬화 및 XSD 검증 (DB→XML)
+│   ├── tool_xml.py                   #   ISO 14649 공구 XML 읽기 · 쓰기 · XSD 검증 · 빈 템플릿 (인서트 · 홀더 · 추천 절삭조건 포함)
 │   ├── xml_safe.py                   #   외부 엔티티 차단 XML 파서 · 정규형 SHA-256 공용 헬퍼
 │   ├── pipeline_control.py           #   파이프라인 상태 제어 인터페이스
 │   ├── pipeline_config.json          #   파서 활성화 및 일시정지 상태 설정 파일
@@ -220,12 +228,13 @@ ManufacturingDB/
 │   │   └── sync_column_comments.py   #   models.py 주석을 운영 DB 컬럼·표 주석에 반영 (미리보기 / --apply)
 │   ├── parsers/                      #   자료 유형별 파서
 │   │   ├── xml_parser.py  nc_parser.py  tdms_parser.py
+│   │   ├── stepnc_xml_parser.py      #   공정계획(STEP-NC XML) 검사 · 적재 · Job 연결 · 내보내기
 │   │   ├── nc_geometry.py            #   소재 격자(Z-map)로 가공 형상 · 절입(ap·ae) · 황삭/정삭 판별
 │   │   └── log_parser.py  roughness_parser.py  cad_parser.py
 │   ├── api/                          #   FastAPI REST API 서비스
 │   │   ├── main.py                   #   API 앱 진입점 및 lifespan 스키마 보정
 │   │   ├── serializers.py            #   데이터 직렬화 (스냅샷 공구·절삭조건·날씨 포함)
-│   │   └── routers/                  #   jobs, parts, export 라우터
+│   │   └── routers/                  #   overview, jobs, parts, tools, export 라우터
 │   └── tests/                        #   단위 테스트 및 시스템 통합 검증 스크립트
 │       ├── fixtures/                 #   실측 NC 파일 검증 데이터 (O0911, O1110, O0912 EDGECAM)
 │       ├── test_nc_parser.py         #   워킹스텝 분리 규칙 및 절삭조건 파싱 테스트
@@ -249,6 +258,14 @@ ManufacturingDB/
 │       ├── test_api_serializers.py   #   REST API 직렬화(deferred XML/바이너리 이름 기반 제외) 테스트
 │       ├── test_iso14649_tool_schema.py # ISO 14649-111 공구 XSD 1.0 · 클래스별 템플릿 · 샘플 검증
 │       ├── test_iso14649_plan_schema.py # ISO 14649-10/11 밀링 공정계획 XSD 1.0 · 샘플 검증
+│       ├── test_tool_master_xml.py · test_tool_master_screen.py # 공구 마스터 XML 왕복 · 정본 · 인서트/홀더 승계 · 화면
+│       ├── test_stepnc_xml_parser.py #   공정계획 적재 · 신원 · Job 연결 · 파일 도착 순서 24가지
+│       ├── test_stepnc_recovery.py   #   공정계획의 자동 복원 · 복구 ZIP · 무결성 검사
+│       ├── test_stepnc_preview.py · test_plan_screens.py · test_plan_views.py # 등록 전 예고 · 업로드 화면 · 계층/다운로드/DB 화면
+│       ├── test_api_xml_endpoints.py #   XML 내려받기 REST API 테스트
+│       ├── test_job_folders.py · test_job_nc.py # 폴더 하나 = Job 하나, Job 마다 자기 NC
+│       ├── verify_tool_master_xml.py · verify_stepnc_plan.py · verify_job_folders.py # 같은 규칙을 실제 MySQL 로 검증 (시험용 스키마)
+│       ├── verify_e2e_stepnc_xml.py  #   시험용 설치본에서 XML 전체 흐름 E2E 검증 (운영 DB 에서는 돌지 않음)
 │       ├── verify_schema_patch.py    #   실제 MySQL 스키마 보정·컬럼 순서·백필 검증
 │       └── verify_e2e_cutting_conditions.py # 절삭조건 E2E 데이터베이스 연동 검증
 │
@@ -261,9 +278,11 @@ ManufacturingDB/
 │       ├── filters.py                #   다단계 검색 필터
 │       ├── job_workspace.py          #   Job 상세 분석 및 관리 화면 (사용 공구 제원 조회)
 │       ├── master_tree.py            #   ISO 14649 공정 계층 트리뷰 (형상, Roughing/Finishing, 전략, 공구, RPM, mm/min, ap·ae, NC 줄)
-│       ├── tool_master.py            #   공구 마스터 조회 및 파일 교체
+│       ├── toolpath_view.py          #   공정계획 툴패스 2D/3D 그림
+│       ├── tool_master.py            #   공구 마스터 조회 · 파일 교체 · 공구 하나 추가 · XML 내려받기
 │       ├── tool_picker.py            #   T번호별 공구 선택 및 Job 사용 공구 현황 공용 컴포넌트
 │       ├── data_upload.py            #   수동 데이터 업로드 화면 (NC 즉시 분석 및 공구 지정)
+│       ├── plan_upload.py            #   공정계획 선등록 · Job 이 따를 계획 고르기
 │       ├── db_explorer.py            #   DB 테이블 조회 및 편집기
 │       ├── download_center.py        #   데이터 일괄 다운로드 센터
 │       └── recovery.py               #   백업 생성 및 시스템 복원
@@ -290,8 +309,11 @@ ManufacturingDB/
 │
 └── docs/                             # 기술 문서 및 표준 데이터
     ├── gemini.md                     # 시스템 아키텍처 상세 기술 명세
-    ├── iso14649_milling_xml_guideline.md # ISO 14649 밀링 XML 구현 가이드라인 (2차 개정)
-    ├── schemas/                      # ISO 14649 XML XSD 1.0 규격(공구·밀링 계획) · 빈 템플릿 12종 · 예제 2종
+    ├── iso14649_milling_xml_guideline.md # ISO 14649 밀링 XML 구현 가이드라인 (설계 근거와 단계별 시험 결과)
+    ├── schemas/                      # ISO 14649 XML 규격(XSD 1.0) — 프로그램이 실행 중에 읽으므로 함께 배포
+    │   ├── iso14649_tool_v1.xsd · iso14649_milling_plan_v1.xsd
+    │   ├── templates/                #   공구 종류별 빈 XML 템플릿 31종
+    │   └── examples/                 #   공구 카탈로그 · 공정계획(O0911) 예제
     ├── tool_iso14649.csv             # 공구 마스터 초기 표준 데이터
     ├── tool_iso14649_schema.sql      # Tool 테이블 DDL 스키마
     └── tool_iso14649_sources.md      # 공구 제원 출처 및 실물 대조 문서
@@ -427,8 +449,12 @@ Inno Setup 6 및 로컬 MySQL 8.0 서버가 구성된 환경에서 아래 스크
 
 ```bat
 python installer\build_installer.py           # dist/Setup_ManufacturingDB_v*.exe 생성
-python installer\build_installer.py --test    # 로컬 테스트용 경량 빌드
+python installer\build_installer.py --test    # 로컬 테스트용 빌드 (관리자 권한 · 서비스 없이 설치 · 제거)
+python installer\build_installer.py --rebuild-runtime   # 동봉 파이썬을 처음부터 다시 만들어 빌드
 ```
+
+- 동봉 파이썬은 `installer/requirements-runtime.txt` 가 바뀌면 저절로 다시 만듭니다. `--rebuild-runtime` 은 바뀌지 않았어도 다시 만들 때 씁니다.
+- XML 기능 전체를 설치본에서 확인하려면 `--test` 로 만든 설치 파일을 설치한 뒤 `python backend\tests\verify_e2e_stepnc_xml.py <설치 폴더>` 를 실행합니다 (`pytest` 가 있는 개발 PC 의 파이썬으로).
 
 - 판 번호는 이 문서 릴리즈 노트 맨 위(`### [Vx.y.z]`)를 씁니다. 판을 올릴 때는 README 배지, 대시보드 사이드바(`frontend/dashboard.py`), 홈 화면(`frontend/components/home_view.py`), 컨트롤러 버전 정보(`controller/system_controller.rc`)도 함께 고칩니다 — 하나라도 다르면 정식 판은 만들지 않습니다 (`backend/tests/test_release_version.py` 도 같은 것을 봅니다).
 - 결과물은 `dist/` 에 설치 파일과 SHA-256(`.sha256`)이 함께 생깁니다. 커밋하지 않은 새 파일도 담기므로(.gitignore 대상 제외), 배포한 판은 같은 내용으로 커밋해 둡니다.
@@ -441,7 +467,8 @@ python installer\build_installer.py --test    # 로컬 테스트용 경량 빌�
    2. **Job 가공 요약 재계산** (V3.3.0 기준, `backend/recompute_job_summary.py`): TDMS+NC, 위치 점프를 뺀 총 이동거리.
 
    단계마다 미리보기를 보여 준 뒤 **Y** 를 누를 때만 반영하고, 바꾸기 전 값은 `backups\` 에 남깁니다. 설치 확인 단계가 이렇게 바꿀 Workplan·Job 수를 `install.log` 에 알립니다.
-4. 예전 판에서 장비 로그 없이 들어와 **CNC 요약(주축 부하 · 회전수 · 이송)이 빈 Job** 은 bat 없이도 서비스를 시작하면 수집기가 그 값만 TDMS 로 채웁니다 (V3.3.4, 가공 요약의 다른 값은 그대로). 설치 확인 단계가 그 수를 `install.log` 에 알립니다.
+4. V3.3.4 이하에서 올리면 설치가 **ISO 14649 XML 용 컬럼 26개**를 더하고, 이미 있는 공구마다 XML 을 만들어 채우고, 보관소에 `공구 마스터.xml` 을 만듭니다. 공구의 제원 · 번호와 가공 이력의 연결은 바뀌지 않습니다. 결과는 `install.log` 에서 확인할 수 있습니다.
+5. 예전 판에서 장비 로그 없이 들어와 **CNC 요약(주축 부하 · 회전수 · 이송)이 빈 Job** 은 bat 없이도 서비스를 시작하면 수집기가 그 값만 TDMS 로 채웁니다 (V3.3.4, 가공 요약의 다른 값은 그대로). 설치 확인 단계가 그 수를 `install.log` 에 알립니다.
 
 ---
 
@@ -459,12 +486,18 @@ python installer\build_installer.py --test    # 로컬 테스트용 경량 빌�
    - Part 마다 소재 크기(`121 × 101 × 28 mm (origin: corner)`, 없으면 형상 분류를 기록하지 않는다는 안내)
    - 단위 공정별 형상 번호 · 가공 형상(DB 원문 `slot` 등)과 크기(`W20 × L101 × D2`) · 공정(`Roughing` / `Finishing` / `Drilling` 등) · 전략(DB 원문) · 공구(`T06 · ENDMILL · Ø12 · 3 flutes` 한 칸) · 절삭 조건(RPM, mm/min) · 축방향/반경 절입 · 패스 수 · NC 줄 · 절삭 길이 · 제거 체적, Part별 3D CAD(STEP/STL) 뷰어 지원
    - 공정 칸은 ISO 14649 처럼 정삭 스텝이 따로 없는 형상의 밀링 스텝을 `Finishing` 으로 보임 (정삭 스텝이 있는 형상만 앞 스텝이 `Roughing`). DB 의 `operation_type` 값은 그대로
+   - Workplan 마다 출처(`STEP-NC XML` / `NC`) · 셋업 · 버전 · 그 계획으로 돌린 Job 수. Job 이 없는 공정계획도 표시
+   - 공정계획은 스텝을 고르면 셋업 · 계획한 공구 · 패스별 표 · **툴패스 2D/3D 그림** 표시. `STEP-NC XML 보기 / 다운로드` 는 올린 원본을, NC Workplan 은 NC 에서 만든 XML 을 줌
 4. **공구 마스터 관리**:
    - ISO 14649 규격 기반 공구 제원(치수, 날 수, 재질, 장착 상태) 관리
-   - 표준 CSV 템플릿 다운로드 및 수정본 업로드를 통한 공구 마스터 일괄 갱신
+   - CSV · XLSX · XML 파일로 전체 교체. 현재 공구 마스터를 CSV 와 ISO 14649 XML 로 내려받기
+   - `공구 추가`: 공구 하나를 직접 입력하거나 종류별 빈 XML 템플릿을 채워 더하기 (다른 공구는 그대로)
+   - 인서트 · 홀더 · 추천 절삭조건은 XML 에만 있는 정보. CSV 로 바꿀 때 제원이 같은 공구에는 저절로 옮기고, 옮길 데가 없으면 그 목록을 보이고 확인을 받음
    - 공구 마스터 전체 교체 시에도 기존 가공 차수(Job)의 공구 매핑은 지정 당시의 제원 스냅샷을 기반으로 자동 재연결
 5. **데이터 삽입 (수동 업로드)**:
-   - 3D 형상 모델, TDMS·NC(필수), 장비 로그·표면조도 CSV(선택) 웹 수동 업로드 인터페이스 — 새 Job 은 TDMS 와 NC 가 모두 있어야 생성
+   - 3D 형상 모델, TDMS·NC(필수), 장비 로그·표면조도 CSV(선택) 웹 수동 업로드 인터페이스 — 새 Job 은 TDMS 와 NC 가 모두 있어야 생성. 공정계획을 고르면 NC 는 선택
+   - **공정계획(STEP-NC XML) 선등록**: 저장 전에 소재 · 형상 · 워킹스텝 · 공구 비교를 미리 보이고, 새로 등록되는지 기존 계획을 바꾸는지 예고. 틀린 파일은 줄 번호와 까닭을 안내
+   - **Job 이 따를 계획**: 등록된 계획에서 고르거나 XML 첨부. 계획의 프로그램 · 공구가 TDMS · NC · 실제로 고른 공구와 다르면 알림
    - TDMS 를 고르면 CNC-ProgramName 채널에서 실제로 가공한 프로그램을 읽어 올리는 NC 와 비교·경고 (기록 시작 때 프로그램이 남는 파일명은 쓰지 않음)
    - Part 행에서 소재와 함께 **소재 크기(X · Y · Z mm)와 공작물 원점**(윗면 모서리 / 윗면 가운데) 입력 — 워킹스텝 가공 형상 분류에 쓰며, 저장하면 그 부품의 기존 워킹스텝을 다시 판단 (`소재 정보만 저장`). 비워 두면 형상 분류 · 크기 · 제거 체적 · 반경 절입은 기록하지 않음
    - NC 파일 선택 즉시 T번호, 공구별 스텝 수, S/F 조건 범위 프리뷰 제공 및 공구 마스터(장착/미장착 재고) 매핑 지원
@@ -473,11 +506,13 @@ python installer\build_installer.py --test    # 로컬 테스트용 경량 빌�
 6. **DB 테이블 탐색기**:
    - 인터랙티브 ERD 연동 테이블 실시간 조회, 다중 조건 필터링, 컬럼 정렬 및 CSV 내보내기
    - 데이터 무결성 보호를 위해 테이블 직접 수정 시 관리자 인증 절차 적용
+   - XML 원문과 바이너리는 표에 싣지 않고 한 행씩 골라 내려받기. 비밀번호 · 로그인 토큰의 해시는 보이지 않음
 7. **데이터 다운로드 센터**:
    - 프로젝트 및 가공 차수 단위의 계층형 선택 및 ZIP 일괄 압축 다운로드
+   - ZIP 에 등록된 공정계획(기본으로 켜짐), NC 로 만든 공정계획 XML, 공구 마스터 XML 을 함께 넣을지 선택
    - 원본 디렉터리 내 파일 누락 시 백업 보관소 및 DB 아카이브 자동 폴백 지원
 8. **백그라운드 무결성 모니터링**:
-   - 수집 파이프라인 구동 중 30분 주기로 주요 원본 파일의 SHA-256 해시를 재계산하여 데이터 무결성을 검증합니다 (`backend/integrity_monitor.py`).
+   - 수집 파이프라인 구동 중 30분 주기로 주요 원본 파일의 SHA-256 해시를 재계산하여 데이터 무결성을 검증합니다 (`backend/integrity_monitor.py`). 장비 XML · NC · CAD 와 공정계획 원문이 대상입니다.
 
 ---
 
@@ -538,9 +573,83 @@ Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니�
 - O1110(Job 2): 조건 32개 → 32 스텝. 공구마다 홈이 겹쳐 형상 3개: T01 `slot` W15.5, T02 `slot` W39, T03 `step` W60 (마지막 홈이 소재 끝 X121 까지)
 - O0912(EDGECAM): T29(Ø125) `planar_face` 121 × 101 × 2 + T6 `slot` 두 개(줄마다 Z-3·Z-4 두 층, 깎인 면에서 ap 1 mm) → 3 스텝
 
+### 5. ISO 14649 XML (공구 · 공정계획)
+규격은 `docs/schemas/` 의 XSD 두 개이고, 예제와 종류별 빈 템플릿이 함께 있습니다 (`backend/tool_xml.py`, `backend/parsers/stepnc_xml_parser.py`). 설계 근거와 시험 결과는 [구현 가이드라인](docs/iso14649_milling_xml_guideline.md)에 있습니다.
+
+**수집 폴더의 XML 은 맨 바깥 태그로 구별합니다.**
+
+| 맨 바깥 태그 | 무엇인가 | 두는 곳 | 처리 |
+|---|---|---|---|
+| `<WorkModel>` | 장비가 남긴 가공 기록 | Job 폴더의 `XML/` | 예전과 같음 |
+| `<step_nc_plan>` | 공정계획 | 부품 폴더의 `STEPNC_Plans/` | 계획만 등록 (Job 은 만들지 않음) |
+| `<step_nc_plan>` | 공정계획 사본 | Job 폴더의 `XML/` | 그 Job 을 계획에 연결 |
+| `<tool_catalog>` | 공구 마스터 전체 | 수집 폴더 맨 위의 `공구 마스터.xml` | 공구 마스터 교체 |
+
+**공정계획의 규칙**
+- **계획은 NC 가 바꾸지 않습니다.** 공정계획으로 등록한 Workplan(`plan_source='STEPNC_XML'`)의 워킹스텝은 XML 의 값 그대로이고, 그 Job 의 NC 는 첨부로만 남습니다. 같은 프로그램 이름의 NC Workplan 이 있으면 나란히 둡니다.
+- **내용이 같으면 같은 계획입니다.** 들여쓰기만 다른 파일을 다시 넣어도 하나로 남고, 값이 하나라도 다르면 다른 계획입니다. 같은 이름의 파일을 고쳐 넣으면 아직 Job 이 없는 계획은 그 자리에서 바뀌고, Job 이 있는 계획은 그대로 둔 채 새 계획이 더해집니다.
+- **Job 이 따르는 계획은 Job 폴더 `XML/` 의 계획 파일이 정합니다.** 화면에서 계획을 고르는 것도 이 파일을 놓는 일입니다. 그래서 보관소에서 폴더를 되돌려 다시 수집해도 같은 계획에 연결됩니다. 계획 파일은 Job 폴더에 하나만 둡니다.
+- 등록한 계획은 저절로 지워지지 않습니다. `STEPNC_Plans/` 의 파일만 지우면 수집기가 되돌리므로, 없애려면 먼저 `DB 테이블` 에서 Workplan 을 지웁니다 (그 계획에 연결된 Job 도 함께 지워지니 주의).
+- 한 파일에 `<work_plan>` 은 하나입니다. NC 에서 만들어 내보낸 XML(`generated_from="NC"`)은 계획으로 받지 않습니다.
+
+**공구 마스터의 규칙**
+- XML 이 정본입니다. 바꿀 때마다 보관소에 `공구 마스터.xml` 과 `공구 마스터.csv` 를 함께 남기고, 되돌릴 때는 XML 을 씁니다.
+- 공구 종류에 없는 칸에 값이 있으면(예: 드릴의 코너 R) CSV 로 올려도 받지 않습니다.
+- 수집 폴더에서는 **맨 위에 놓은 파일만** 반영합니다.
+
+**REST API** (주소 앞에 `/api/v1`)
+
+| 주소 | 내용 |
+|---|---|
+| `GET /workplans/{workplan_id}/xml` | 공정계획 XML. 등록한 계획은 올린 파일 그대로, NC Workplan 은 NC 에서 만든 것. 어느 쪽인지는 `X-Plan-Source` 헤더 |
+| `GET /workplans?plan_source=STEPNC_XML&process_type=milling` | 출처와 가공 종류로 거르기 |
+| `GET /tools/export/xml` · `GET /tools/{tool_id}/xml` | 공구 마스터 전체 · 공구 하나의 XML |
+| `GET /tools/templates/{iso14649_class}` | 종류별 빈 템플릿 (`endmill`, `twist_drill`, `cutting_component` …) |
+| `GET /tools?domain=MILLING` | 가공 종류로 거르기 (`MILLING` / `TURNING` / `COMMON` / `UNKNOWN`) |
+| `?include_xml=true` | `/tools` · `/export/all` · `/export/table/{table_name}` 의 응답에 XML 원문을 함께 싣기 (기본은 뺌) |
+
+XML 로 적을 수 없는 공구나 워킹스텝이 없는 Workplan 은 `409` 와 까닭을 돌려줍니다.
+
 ---
 
 ## 릴리즈 노트 (Release Notes)
+
+### [V3.4.0] - 2026-12-27
+**ISO 14649 XML 로 공구와 밀링 공정계획을 넣고 내려받을 수 있습니다.** 공정계획(STEP-NC XML)을 가공 전에 등록하고, 그 계획을 따른 가공을 TDMS 만으로 기록해 계획과 실제를 비교합니다. NC + TDMS 로 쓰던 방식과 이미 쌓인 자료는 그대로입니다. 쓰는 법과 규칙은 [ISO 14649 XML](#5-iso-14649-xml-공구--공정계획)에 있습니다.
+
+- **공정계획 선등록** (`backend/parsers/stepnc_xml_parser.py`, `frontend/components/plan_upload.py`):
+  - `데이터 삽입` 에서 공정계획 XML 을 미리 보고 등록하거나, 부품 폴더의 `STEPNC_Plans/` 에 놓으면 수집기가 등록합니다. 저장하기 전에 새로 등록되는지, 이미 있는지, 기존 계획을 바꾸는지 알립니다
+  - 새 Job 이 따를 계획을 고르면 NC 없이 TDMS 만으로 Job 을 만들 수 있습니다. 계획의 프로그램 · 공구가 TDMS · NC · 실제로 고른 공구와 다르면 알립니다
+  - 등록한 계획의 워킹스텝은 XML 의 값 그대로 남습니다. 나중에 온 NC · TDMS · 장비 XML 이 바꾸지 않습니다
+- **공구 마스터 XML** (`backend/tool_xml.py`, `backend/tool_inserter.py`):
+  - 공구 종류마다 있는 칸이 다른 XML 로 전체를 올리고 내려받습니다. 인서트 · 홀더 · 추천 절삭조건도 함께 기록합니다
+  - `공구 마스터` 화면에서 공구 하나만 더할 수 있습니다 (직접 입력 또는 종류별 빈 XML 템플릿 31종)
+  - Job 의 사용 공구를 지정하면 그때의 공구 XML 도 스냅샷으로 남깁니다
+- **조회와 내려받기**: `계층형 마스터 데이터` 에 계획의 출처 · 셋업 · 툴패스 2D/3D 그림, `데이터 다운로드` 의 ZIP 에 공정계획 · 공구 마스터 XML, REST API 에 XML 내려받기 주소 4개
+- **복구**: 공정계획도 자동 복원, 전체 복구 ZIP, 30분마다 하는 원본 무결성 검사의 대상입니다
+- **고친 오류**:
+  - 번호가 다른 Job 과 섞이던 문제: 폴더 번호를 `job_id` 로 보던 곳을 없앴습니다. 이제 폴더 하나가 Job 하나입니다
+  - 이름이 같고 내용이 다른 NC 를 쓴 Job 들이 Workplan 하나를 함께 쓰던 문제: Job 마다 자기 NC 의 Workplan 을 가집니다
+- **설치 · 배포**: 동봉 파이썬에 `lxml` 추가. 설치가 V3.3.4 이하의 DB 에 컬럼 26개를 더하고 공구마다 XML 을 채웁니다. 시험용 설치본에서 전체 흐름을 확인하는 `backend/tests/verify_e2e_stepnc_xml.py` 추가
+
+**이전 판과 동작이 달라지는 점**
+
+1. 공구 마스터 파일은 수집 폴더 **맨 위**에 놓은 것만 반영합니다. 하위 폴더에 있는 같은 이름의 파일은 반영하지 않고 알립니다.
+2. 공구 종류에 없는 칸에 값이 있거나(예: 드릴의 코너 R), 제어 문자가 들었거나, 제원이 하나도 없는 공구 행은 CSV 로 올려도 받지 않습니다.
+3. 인서트 · 홀더 · 추천 절삭조건이 있는 공구를 CSV 로 지우거나 제원을 고치면 받지 않습니다. 화면에서는 없어질 목록을 보고 확인하면 바꿀 수 있습니다.
+4. 보관소에 `공구 마스터.xml` 이 함께 생기고, 되돌릴 때는 XML 을 먼저 씁니다.
+5. 공구를 하나씩 더할 수 있고, 공구 마스터를 XML 로도 올리고 내려받습니다.
+6. REST API 의 공구 · 부품 · Workplan · Workingstep 응답과 `/export/all`, Job 의 공구 목록에 새 키가 늘었습니다. 기존 키와 값은 그대로입니다.
+7. 새 Job 의 폴더 번호는 그 번호를 이미 쓰고 있으면 `job_id` 와 다를 수 있습니다.
+8. 한 Job 폴더에 NC 가 여럿이면 TDMS 에 기록된 프로그램과 이름이 같은 NC 를 씁니다. NC 가 바뀌면 TDMS 를 다시 변환합니다.
+9. 수집 폴더에서 프로젝트 폴더를 통째로 지워도 저절로 되돌아옵니다.
+10. 등록된 공정계획의 파일을 `STEPNC_Plans/` 에서 지우면 되돌아옵니다. 없애려면 DB 에서 Workplan 을 먼저 지웁니다.
+11. 전체 복구 ZIP 에 공정계획과 `공구 마스터.xml` 이 들어갑니다.
+12. `데이터 삽입` 에서 공정계획을 먼저 등록할 수 있고, 계획을 고른 Job 은 NC 없이도 만들 수 있습니다. 고르지 않으면 예전처럼 TDMS 와 NC 가 모두 있어야 합니다.
+13. `계층형 마스터 데이터` 에 Job 이 없는 공정계획도 나옵니다.
+14. `데이터 다운로드` 의 ZIP 에 등록된 공정계획이 기본으로 들어갑니다 (끌 수 있음).
+15. `DB 테이블` 에서 원문 칸과 비밀번호 · 로그인 토큰의 해시가 보이지 않습니다. 원문은 한 행씩 내려받습니다.
+16. Job 화면의 NC 원본은 그 Job 폴더의 NC 를 먼저 보입니다.
 
 ### [V3.3.5] - 2026-12-24
 **ISO 14649 (STEP-NC) 밀링 XML 기반 공구 · 공정계획(Workplan · Workingstep) 전환을 위한 규격 · 스키마 · 공용 XML 기반(Wave 1 전반)**을 반영했습니다. 기존 NC+TDMS 파이프라인과 공구 마스터 CSV 형식(21개 열)은 그대로 유지되며, XML 업로드 · 공정계획 XML 파서 · 파이프라인/UI/API 연동은 이후 판에서 순차 반영합니다.

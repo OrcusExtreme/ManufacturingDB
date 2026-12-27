@@ -3,7 +3,10 @@ import os
 import pandas as pd
 import streamlit as st
 from sqlalchemy import text, inspect, create_engine
+from sqlalchemy.types import _Binary
 
+from .common import BACKEND_DIR  # noqa: F401  (common 이 backend 를 sys.path 에 올린다)
+from api.serializers import SENSITIVE_COLUMNS, XML_COLUMNS
 from erd_component import render_interactive_erd, TABLE_METADATA
 
 
@@ -21,6 +24,64 @@ def order_pk_first(columns, pk_cols):
     """
     head = [c for c in pk_cols if c in columns]
     return head + [c for c in columns if c not in head]
+
+
+# 원문을 내려받을 때 쓸 파일 이름이 적힌 칸
+_NAME_COLUMNS = {("workplan_file_archive", "nc_file_content"): "nc_raw_path",
+                 ("workplan_file_archive", "stepnc_xml_content"): "stepnc_xml_raw_path",
+                 ("cad_file_archive", "file_content"): "file_name"}
+
+
+def split_columns(columns):
+    """(표에 보일 칸, 원문이라 따로 내려받는 칸). columns 는 inspector.get_columns() 의 것이다.
+
+    XML 원문과 파일 원문은 한 칸이 수 MB 라 표로 읽으면 화면이 멈춘다. 비밀번호 · 로그인 토큰의 해시는 어디에도 내보이지 않는다.
+    """
+    originals = [c["name"] for c in columns if c["name"] in XML_COLUMNS or isinstance(c["type"], _Binary)]
+    shown = [c["name"] for c in columns if c["name"] not in originals and c["name"] not in SENSITIVE_COLUMNS]
+    return shown, [name for name in originals if name not in SENSITIVE_COLUMNS]
+
+
+def _names(columns):
+    return ", ".join(f"`{c}`" for c in columns)
+
+
+def _render_originals(engine, table, pk_cols, originals):
+    """표에서 뺀 원문을 한 행씩 내려받는 자리. 원문은 단추를 누를 때만 읽는다."""
+    with st.expander("원문 내려받기", icon=":material/download:"):
+        column = st.selectbox("칸", originals, index=None, placeholder="원문이 든 칸을 고르세요", key=f"db_original_column_{table}")
+        if column is None:
+            return
+        name_column = _NAME_COLUMNS.get((table, column))
+        with engine.connect() as conn:
+            rows = conn.execute(text(
+                f"SELECT {_names([*pk_cols, *([name_column] if name_column else [])])} FROM `{table}` "
+                f"WHERE `{column}` IS NOT NULL ORDER BY {_names(pk_cols)}")).all()
+        if not rows:
+            st.caption("이 칸에 원문이 든 행이 없습니다.")
+            return
+
+        def title(i):
+            keys = " · ".join(f"{pk} {value}" for pk, value in zip(pk_cols, rows[i]))
+            return f"{keys} · {os.path.basename(rows[i][-1] or '')}".rstrip(" ·") if name_column else keys
+        picked = st.selectbox("행", range(len(rows)), index=None, format_func=title, placeholder="행을 고르세요",
+                              key=f"db_original_row_{table}_{column}")
+        if picked is None or picked >= len(rows):
+            return
+        key = rows[picked][:len(pk_cols)]
+        if not st.button("원문 준비", key="db_btn_original"):
+            return
+        with engine.connect() as conn:
+            data = conn.execute(text(f"SELECT `{column}` FROM `{table}` WHERE " + " AND ".join(
+                f"`{pk}` = :k{i}" for i, pk in enumerate(pk_cols))), {f"k{i}": value for i, value in enumerate(key)}).scalar()
+        if data is None:
+            st.warning("그 사이 이 행의 원문이 지워졌습니다. 화면을 새로 고치세요.", icon=":material/warning:")
+            return
+        name = os.path.basename(rows[picked][-1] or "") if name_column else ""
+        name = name or f"{table}_{'_'.join(map(str, key))}_{column}.{'xml' if 'xml' in column or column in XML_COLUMNS else 'bin'}"
+        data = data.encode("utf-8") if isinstance(data, str) else bytes(data)
+        st.download_button(f"{name} ({len(data):,} 바이트)", data=data, file_name=name, mime="application/octet-stream",
+                           type="primary", icon=":material/download:", key="db_btn_original_download")
 
 
 @st.cache_data(ttl=60)
@@ -189,11 +250,13 @@ def render_db_explorer(engine):
                     )
 
                 limit_clause = f"LIMIT {row_limit}" if row_limit != "전체" else ""
-                df = pd.read_sql(text(f"SELECT * FROM `{current_table}` {limit_clause}"), conn)
-                df = df[pk_first(list(df.columns))]
+                shown, originals = split_columns(cols_info)
+                order_clause = f"ORDER BY {_names(pk_cols)}" if pk_cols else ""
+                df = pd.read_sql(text(f"SELECT {_names(pk_first(shown))} FROM `{current_table}` {order_clause} {limit_clause}"), conn)
                 st.session_state[f"original_df_{current_table}"] = df.copy()
 
-                st.caption(f"조회 결과: 총 **{len(df):,}** 행(Row) / **{len(df.columns)}** 열(Column)")
+                st.caption(f"조회 결과: 총 **{len(df):,}** 행(Row) / **{len(df.columns)}** 열(Column)"
+                           + (f" · 원문이 든 칸은 표에서 뺐습니다: {_names(originals)}" if originals else ""))
 
                 if not edit_mode:
                     if df.empty:
@@ -220,6 +283,8 @@ def render_db_explorer(engine):
                                 st.error("이 테이블에는 Primary Key가 없어 수정이 불가능합니다.")
                             else:
                                 db_auth_and_save_dialog(engine, current_table, pk_cols, edited_rows, added_rows, deleted_rows)
+            if originals and pk_cols:
+                _render_originals(engine, current_table, pk_cols, originals)
 
         except Exception as e:
             st.error(f"데이터 조회/편집 중 오류가 발생했습니다: {e}")

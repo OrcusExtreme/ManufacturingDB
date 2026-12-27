@@ -208,13 +208,26 @@ def spec_xml_columns(row, extensions_from=None):
     return {"spec_xml": xml, "spec_xml_version": SCHEMA_VERSION, "spec_xml_sha256": canonical_sha256(xml)}
 
 
+def _tool_element(row):
+    """내보낼 공구 태그. 저장된 spec_xml 을 그대로 쓰고, 비었거나 읽을 수 없으면 제원으로 새로 적는다."""
+    tool = _stored_tool(row.get("spec_xml"))
+    return tool_dict_to_xml_element(row) if tool is None else tool
+
+
+def _document(root):
+    return b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8", pretty_print=True)
+
+
+def export_tool_xml(row):
+    """공구 하나의 XML(UTF-8 bytes). 맨 바깥 태그가 공구 종류다 (<endmill> 등)."""
+    return _document(_tool_element(row))
+
+
 def export_tool_catalog_xml(rows):
     """공구 목록을 <tool_catalog> XML(UTF-8 bytes)로. 저장된 spec_xml 을 그대로 쓰고, 없는 행만 새로 적는다."""
     catalog = etree.Element(CATALOG_TAG, schema_version=SCHEMA_VERSION, standard=CATALOG_STANDARD)
-    for row in rows:
-        tool = _stored_tool(row.get("spec_xml"))
-        catalog.append(tool_dict_to_xml_element(row) if tool is None else tool)
-    return b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(catalog, encoding="UTF-8", pretty_print=True)
+    catalog.extend(_tool_element(row) for row in rows)
+    return _document(catalog)
 
 
 def export_blank_template_xml(name):

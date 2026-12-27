@@ -23,6 +23,7 @@ import csv
 import io
 import os
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 
@@ -383,15 +384,16 @@ def export_tool_master_csv():
     return rows_to_csv(rows)
 
 
-def export_tool_master_xml(natural_order=False):
+def export_tool_master_xml(natural_order=False, conn=None):
     """현재 공구 마스터를 ISO 14649 <tool_catalog> XML(UTF-8, bytes)로 내보낸다. 확장 영역까지 들어간다.
 
     CSV 와 같이 tool_id 순서(= 올린 행 순서)를 지킨다. 그래야 다시 올렸을 때 같은 공구 마스터가 된다.
     natural_order 는 사람이 볼 때 쓴다: 장착 공구를 T번호 순으로 놓고 미장착 재고를 뒤에 둔다.
+    conn 을 주면 그 연결로 읽는다.
     """
     from tool_xml import export_tool_catalog_xml
-    with engine.connect() as conn:
-        rows = _tool_rows(conn)
+    with engine.connect() if conn is None else nullcontext(conn) as source:
+        rows = _tool_rows(source)
     if natural_order:
         rows = natural_sorted(rows, key=lambda r: r["tool_code"])
     blank = [_tool_label(row) for row in rows if not row["spec_xml"]]

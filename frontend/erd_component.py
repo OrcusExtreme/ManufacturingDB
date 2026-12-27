@@ -19,19 +19,19 @@ TABLE_METADATA = {
     "workplan": {
         "label": "Workplan",
         "kr_name": "ISO 14649 가공 계획",
-        "desc": "단일 NC 프로그램(코드) 단위의 정적 가공 계획 마스터",
+        "desc": "가공 계획 마스터 — NC 프로그램에서 만든 것(plan_source NC)과 공정계획 XML 로 등록한 것(STEPNC_XML: 셋업·버전, 가공 전 선등록 가능)",
         "color": "#38bdf8"
     },
     "tool": {
         "label": "Tool",
         "kr_name": "공구 마스터",
-        "desc": "ISO 14649 분류 · 치수 · 재고 공구 마스터 (매거진 장착 공구는 T번호, 미장착 재고는 T번호 없음)",
+        "desc": "ISO 14649 분류 · 치수 · 재고 공구 마스터 (매거진 장착 공구는 T번호, 미장착 재고는 T번호 없음)와 공구별 ISO 14649 XML(인서트·홀더·추천 절삭조건 포함)",
         "color": "#fb923c"
     },
     "workingstep": {
         "label": "Workingstep",
         "kr_name": "가공 형상 · 공정 · 절삭조건 · 공구 단위 공정",
-        "desc": "ISO 14649 워킹스텝: 가공 형상 · 공정(황삭/정삭)과 전략 · 절삭조건 · 공구가 같은 이어진 절삭 패스 (형상 번호·분류·크기, 공구 번호, 회전수, 이송, 축방향/반경 절입, 패스별 경로)",
+        "desc": "ISO 14649 워킹스텝: 가공 형상 · 공정(황삭/정삭)과 전략 · 절삭조건 · 공구가 같은 이어진 절삭 패스 (형상 번호·분류·크기, 공구 번호, 회전수, 이송, 축방향/반경 절입, 패스별 경로). 공정계획 XML 로 등록한 것은 계획 스텝 ID·가공 여유·셋업·계획 공구까지",
         "color": "#fb923c"
     },
     "job": {
@@ -48,8 +48,8 @@ TABLE_METADATA = {
     },
     "workplan_file_archive": {
         "label": "WorkplanFileArchive",
-        "kr_name": "NC 코드 파일 아카이브",
-        "desc": "Workplan에 연결된 원본 NC 프로그램 코드(.nc) 파일 보관",
+        "kr_name": "NC 코드 · 공정계획 XML 아카이브",
+        "desc": "Workplan에 연결된 원본 NC 프로그램 코드(.nc)와 STEP-NC 공정계획 XML 원본 보관 (경로 · 원문 · SHA-256)",
         "color": "#818cf8"
     },
     "machine_log": {

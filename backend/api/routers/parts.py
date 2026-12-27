@@ -1,10 +1,10 @@
-from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import Annotated, List, Literal, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from DB.database import get_db
 from DB.models import Part, Workplan, Workingstep
-from api.serializers import model_to_dict
+from api.serializers import attachment, model_to_dict
 
 router = APIRouter(tags=["Master & Process Planning"])
 
@@ -45,15 +45,21 @@ def list_workplans(
     part_code: Optional[int] = Query(None, description="특정 부품의 Workplan만 필터링"),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=500),
+    process_type: Annotated[Optional[str], Query(description="가공 종류 (milling)")] = None,
+    plan_source: Annotated[Optional[Literal["NC", "STEPNC_XML"]], Query(description="계획의 출처: NC(NC 파일에서 만듦) / STEPNC_XML(공정계획 XML)")] = None,
     db: Session = Depends(get_db)
 ):
-    """ISO 14649 Workplan(NC 가공계획) 목록을 조회합니다."""
+    """ISO 14649 Workplan(가공계획) 목록을 등록한 순서로 조회합니다. 아직 가공하지 않은(Job 이 없는) 공정계획도 나옵니다."""
     query = db.query(Workplan)
     if part_code is not None:
         query = query.filter(Workplan.part_code == part_code)
-        
+    if process_type:
+        query = query.filter(Workplan.process_type == process_type)
+    if plan_source:
+        query = query.filter(Workplan.plan_source == plan_source)
+
     total = query.count()
-    items = query.offset(skip).limit(limit).all()
+    items = query.order_by(Workplan.workplan_id).offset(skip).limit(limit).all()
     return {
         "total": total,
         "skip": skip,
@@ -71,6 +77,23 @@ def get_workplan_detail(workplan_id: int, db: Session = Depends(get_db)):
     data = model_to_dict(wp)
     data["workingsteps"] = [model_to_dict(ws) for ws in sorted(wp.workingsteps, key=lambda x: x.step_order)]
     return data
+
+@router.get("/workplans/{workplan_id}/xml", response_class=Response, responses={200: {"content": {"application/xml": {}}}})
+def get_workplan_xml(workplan_id: int, db: Session = Depends(get_db)):
+    """특정 Workplan 의 공정계획 XML(<step_nc_plan>)을 조회합니다.
+
+    응답 헤더 X-Plan-Source 가 STEPNC_XML 이면 올린 원본 그대로이고, NC 면 NC 에서 읽은 값으로 만든 XML 입니다
+    (맨 바깥 태그에 generated_from="NC" 가 붙습니다). XML 로 만들 수 없는 Workplan 이면 409 와 까닭을 돌려줍니다.
+    """
+    if not db.query(Workplan.workplan_id).filter(Workplan.workplan_id == workplan_id).first():
+        raise HTTPException(status_code=404, detail="Workplan을 찾을 수 없습니다.")
+    from parsers.stepnc_xml_parser import StepNcPlanError, export_file
+    try:
+        found = export_file(db, workplan_id)
+    except StepNcPlanError as e:
+        raise HTTPException(status_code=409, detail=" ".join([e.summary, *e.problems]))
+    return Response(found.content, media_type="application/xml; charset=utf-8",
+                    headers={"X-Plan-Source": found.plan_source, "Content-Disposition": attachment(found.file_name)})
 
 @router.get("/workingsteps")
 def list_workingsteps(

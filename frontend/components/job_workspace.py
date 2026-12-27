@@ -277,8 +277,30 @@ def resolve_parquet_file(file_path, source_folder=None, default_filename=None):
     return None
 
 
+def _own_nc(job_id):
+    """이 Job 폴더(원본 · 보관소)의 기준 NC. 없으면 None."""
+    from DB.database import SessionLocal
+    from DB.models import Job
+    from job_manager import job_nc_files, job_program
+
+    try:
+        with SessionLocal() as db:
+            job = db.get(Job, int(job_id))
+            for path in job_nc_files(job, job_program(job))[:1] if job is not None else ():
+                with open(path, "rb") as f:
+                    return f.read()
+    except Exception as e:      # 폴더를 읽지 못해도 보관된 NC 는 보인다
+        print(f"[Job 화면] Job {job_id} 의 NC 를 폴더에서 읽지 못했습니다: {e}")
+    return None
+
+
 @st.dialog("NC 데이터 원본 조회", width="large", icon=":material/terminal:")
-def show_nc_dialog(wp_id):
+def show_nc_dialog(wp_id, job_id):
+    # 공정계획은 여러 Job 이 함께 쓰고 보관된 NC 는 그중 한 Job 의 것이다. 이 Job 폴더의 NC 를 먼저 본다
+    own = _own_nc(job_id)
+    if own is not None:
+        st.code(own.decode('utf-8', errors='replace'), language='text')
+        return
     query = "SELECT nc_file_content FROM workplan_file_archive WHERE workplan_id = :wp"
     df = load_data(query, params={"wp": wp_id})
     if not df.empty and pd.notnull(df.iloc[0]['nc_file_content']):
@@ -450,7 +472,7 @@ def _render_analysis_tab(target_job_id, job_info, sr_df):
                 if st.button("XML 원본 보기", width="stretch", key="ws_btn_xml", icon=":material/data_object:"):
                     show_xml_dialog(target_job_id)
             if st.button("NC 코드 보기", width="stretch", key="ws_btn_nc", icon=":material/terminal:"):
-                show_nc_dialog(job_info['workplan_id'])
+                show_nc_dialog(job_info['workplan_id'], target_job_id)
 
             # CAD는 Job이 아니라 Part에 귀속되므로, 등록된 부품 이름으로 모델을 찾는다.
             registry_part_name = _fmt(job_info['registry_part_name'], fallback="")

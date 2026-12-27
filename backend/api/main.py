@@ -47,6 +47,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # 브라우저는 여기 적은 헤더만 스크립트에 보여 준다 (XML 내려받기의 파일 이름과 계획의 출처)
+    expose_headers=["Content-Disposition", "X-Plan-Source"],
 )
 
 # 라우터 등록 (/api/v1)
@@ -70,7 +72,10 @@ def root():
             "parts": f"{API_V1_PREFIX}/parts",
             "workplans": f"{API_V1_PREFIX}/workplans",
             "workingsteps": f"{API_V1_PREFIX}/workingsteps",
+            "workplan_xml": f"{API_V1_PREFIX}/workplans/{{workplan_id}}/xml",
             "tools": f"{API_V1_PREFIX}/tools",
+            "tools_xml": f"{API_V1_PREFIX}/tools/export/xml",
+            "tool_xml_template": f"{API_V1_PREFIX}/tools/templates/{{iso14649_class}}",
             "jobs": f"{API_V1_PREFIX}/jobs",
             "export_all": f"{API_V1_PREFIX}/export/all",
             "export_tables": f"{API_V1_PREFIX}/export/tables"

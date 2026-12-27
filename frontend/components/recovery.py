@@ -3,7 +3,8 @@ import streamlit as st
 
 def render_recovery():
     st.subheader("시스템 데이터 복구 및 내보내기 (Disaster Recovery)")
-    st.info("DB에 저장된 모든 원본 파일(XML, NC, CAD, Parquet, 로그, 조도)을 물리적 폴더 구조로 재구성하여 ZIP 파일로 다운로드합니다.")
+    st.info("DB에 저장된 모든 원본 파일(XML, NC, TDMS, CAD, Parquet, 로그, 조도), 부품별 공정계획 XML(STEPNC_Plans), "
+            "공구 마스터.xml 을 원본 폴더 구조로 재구성하여 ZIP 파일로 다운로드합니다.")
     st.caption("원본이 저장 시점과 바이트 단위로 동일한지에 대한 SHA-256 복원 검증은 백엔드 파이프라인이 "
                "백그라운드에서 주기적으로 수행하며, 불일치가 감지되면 실행 로그에 경고가 출력됩니다.")
 

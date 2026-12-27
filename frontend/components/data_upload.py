@@ -7,8 +7,9 @@ from sqlalchemy import text
 
 import job_layout
 
-from .common import PROJECT_ROOT, RAW_DATA_DIR, engine, load_data
+from .common import PROJECT_ROOT, RAW_DATA_DIR, engine, load_data, per_upload
 from .auth_view import current_worker_name
+from .plan_upload import render_job_plan, render_plan_registration
 from .tool_picker import render_tool_picker
 from cad_viewer_component import render_cad_viewer
 import tool_assignment as ta
@@ -23,18 +24,21 @@ from weather_service import place_name as weather_place_name
 # Job 폴더 이름은 job_manager.create_upload_job 이 정한다(DB 가 부여한 번호, 다른 Job 이 쓰고 있으면 비어 있는 다음 번호).
 # 사람이 직접 적지 않는다 (숫자를 직접 적으면 같은 부품 안에서 기존 Job 번호와 충돌할 수 있다).
 NEW_JOB_LABEL = "+ 새 Job 생성 (번호 자동 부여)"
+# 업로드 목적
+RUN_PURPOSE, PLAN_PURPOSE = "가공 실행 데이터", "공정계획(STEP-NC XML) 선등록"
 
 # 가공 요약을 계산하는 두 입력. 예전에는 장비 XML 이 요약값을 줬지만 지금은 이 둘로 계산한다
-# (tdms_visualizer: TDMS CNC 채널 + NC 코드). 새 Job 은 둘 다 있어야 만든다.
+# (tdms_visualizer: TDMS CNC 채널 + NC 코드). 새 Job 은 둘 다 있어야 만든다. 공정계획(STEP-NC XML)을 따르는 Job 은 워킹스텝이
+# 계획에서 오므로 NC 가 없어도 된다.
 CORE_INPUTS = (
     ("tdms", "TDMS", "가공 시작·종료·절삭시간·부하"),
     ("nc", "NC", "절삭 이동거리·워킹스텝(공구·절삭조건)"),
 )
 
 
-def missing_core_inputs(existing_files, file_tdms, file_nc):
-    """이번 업로드 뒤에도 Job 에 없을 핵심 입력의 (이름, 그 입력으로 계산하는 값) 목록."""
-    uploaded = {"tdms": file_tdms is not None, "nc": file_nc is not None}
+def missing_core_inputs(existing_files, file_tdms, file_nc, has_plan=False):
+    """이번 업로드 뒤에도 Job 에 없을 핵심 입력의 (이름, 그 입력으로 계산하는 값) 목록. has_plan: 공정계획을 따르는 Job."""
+    uploaded = {"tdms": file_tdms is not None, "nc": file_nc is not None or has_plan}
     return [(label, role) for key, label, role in CORE_INPUTS
             if not uploaded[key] and key not in (existing_files or {})]
 
@@ -343,25 +347,6 @@ def _tools_in_uploaded_nc(nc_bytes, tool_specs, stock=None):
 # NC ↔ TDMS 프로그램 확인
 # ---------------------------------------------------------------------------
 
-def _per_upload(slot, upload, compute, keep=4, spinner=None):
-    """업로드한 파일 하나에 대한 계산 결과를 세션에 기억한다 (file_id 기준).
-
-    st.cache_data 를 쓰지 않는 이유: 업로드가 끝나면 목록을 새로 보이려고 캐시를 모두 비우는데
-    (st.cache_data.clear), 그때 수백 MB TDMS 를 다시 읽게 된다. 세션 값은 그 영향을 받지 않는다.
-    spinner: 처음 계산할 때만 띄울 안내 (다시 그릴 때는 기억한 값을 바로 쓴다).
-    """
-    memo = st.session_state.setdefault(slot, {})
-    if upload.file_id not in memo:
-        if spinner:
-            with st.spinner(spinner):
-                memo[upload.file_id] = compute(upload)
-        else:
-            memo[upload.file_id] = compute(upload)
-        while len(memo) > keep:
-            memo.pop(next(iter(memo)))
-    return memo[upload.file_id]
-
-
 def _read_uploaded_tdms_programs(upload):
     """(가공 프로그램, 기록에 나온 프로그램들, 읽지 못한 이유)."""
     try:
@@ -407,15 +392,16 @@ def _job_programs(job_pk):
     return tdms_program, nc_program
 
 
-def _render_program_check(file_tdms, file_nc, job_pk):
+def _render_program_check(file_tdms, file_nc, job_pk, job_plan):
     """올리려는 NC 가 TDMS 에서 실제로 깎은 프로그램과 같은지 미리 비교한다.
 
     TDMS 파일명·채널 속성의 프로그램은 '기록을 시작할 때' 띄워 둔 것이라 가공한 프로그램과 다를 수 있다
     (DB_Test/1: 이름은 O2202 프로브, 실제 가공은 O0911). 그래서 CNC-ProgramName 채널에서 절삭이 일어난
     프로그램을 읽는다 — 수집기(tdms_visualizer)와 같은 규칙이다. 다르면 경고만 하고 업로드는 막지 않는다.
-    한쪽만 올리면 이 Job 에 이미 들어간 다른 쪽과 비교한다.
+    한쪽만 올리면 이 Job 에 이미 들어간 다른 쪽과 비교한다. 공정계획을 따르는 Job 은 계획의 프로그램도 비교하고, NC 가
+    없으면 계획의 프로그램을 TDMS 와 비교한다.
     """
-    if file_tdms is None and file_nc is None:
+    if file_tdms is None and file_nc is None and not job_plan.changes:
         return
     stored_tdms = stored_nc = None
     if job_pk is not None and (file_tdms is None or file_nc is None):
@@ -424,16 +410,22 @@ def _render_program_check(file_tdms, file_nc, job_pk):
     # NC 쪽을 먼저 본다. 비교할 이름이 없으면(NC 를 아직 안 골랐거나 첫머리에 이름이 없다) 큰 TDMS 를
     # 읽을 이유가 없다.
     if file_nc is not None:
-        nc_program = _per_upload("dl_nc_programs", file_nc, _read_uploaded_nc_program)
+        nc_program = per_upload("dl_nc_programs", file_nc, _read_uploaded_nc_program)
         nc_where = "올리는 NC"
     else:
         nc_program, nc_where = stored_nc, "이 Job 에 이미 들어간 NC"
+    if same_program(nc_program, job_plan.program) is False:
+        st.warning(f"**공정계획과 NC 의 프로그램이 다릅니다.** 계획은 `{job_plan.program}`, {nc_where}는 `{nc_program}` 입니다. "
+                   "다른 가공의 계획이나 NC 를 고른 것은 아닌지 확인하세요.", icon=":material/warning:")
+    by_plan = not nc_program
+    if by_plan:
+        nc_program, nc_where = job_plan.program, "공정계획"
     if not nc_program:
         return
 
     tdms_seen = []
     if file_tdms is not None:
-        tdms_program, tdms_seen, tdms_error = _per_upload(
+        tdms_program, tdms_seen, tdms_error = per_upload(
             "dl_tdms_programs", file_tdms, _read_uploaded_tdms_programs,
             spinner="TDMS 에서 가공 프로그램을 읽는 중입니다… (수백 MB 파일은 10초쯤 걸립니다)")
         if tdms_error:
@@ -457,16 +449,29 @@ def _render_program_check(file_tdms, file_nc, job_pk):
         f"가공한 프로그램은 `{tdms_program}` 입니다."
         + (f" (`{nc_program}` 도 TDMS 에 기록돼 있지만 절삭은 `{tdms_program}` 에서 일어났습니다.)"
            if also_ran else "")
-        + " 다른 NC 를 고른 것은 아닌지 확인하세요. 이대로 올리면 워킹스텝(공구·절삭조건)이 틀리고, "
-          "절삭 이동거리는 NC 대신 TDMS 실측값으로 계산될 수 있습니다.",
+        + (" 다른 공정계획을 고른 것은 아닌지 확인하세요. 이대로 올리면 워킹스텝(공구·절삭조건)이 실제 가공과 다릅니다."
+           if by_plan else
+           " 다른 NC 를 고른 것은 아닌지 확인하세요. 이대로 올리면 워킹스텝(공구·절삭조건)이 틀리고, "
+           "절삭 이동거리는 NC 대신 TDMS 실측값으로 계산될 수 있습니다."),
         icon=":material/warning:")
 
 
-def _render_tool_section(file_nc, job_pk, disabled, stock=None):
+def _with_nc_tools(planned, in_nc):
+    """계획이 부르는 공구에 NC 에만 있는 번호를 더하고, 두 쪽이 다르면 알린다 (0번은 번호를 모르는 구간이라 비교하지 않는다)."""
+    only_nc, only_plan = [n for n in in_nc if n and n not in planned], [n for n in planned if n and n not in in_nc]
+    if in_nc and (only_nc or only_plan):
+        parts = [f"{where}에만 있는 공구: {', '.join(format_tool_code(n) for n in numbers)}"
+                 for where, numbers in (("NC", only_nc), ("공정계획", only_plan)) if numbers]
+        st.warning("공정계획과 NC 가 부르는 공구가 다릅니다. " + " · ".join(parts), icon=":material/warning:")
+    return {**planned, **{n: in_nc[n] for n in only_nc}}
+
+
+def _render_tool_section(file_nc, job_pk, disabled, job_plan, stock=None):
     """사용한 공구 번호마다 공구 마스터의 어느 공구였는지 고른다. 저장할 지정을 돌려준다.
 
     공구 번호는 올리는 NC 에서 읽는다(워킹스텝 분리 규칙과 같아서 스텝 수도 수집 뒤와 같다).
-    NC 를 올리지 않으면 이 Job 에 이미 들어간 워킹스텝에서 읽는다.
+    공정계획을 따르는 Job 이면 계획에서 읽고(워킹스텝이 계획에서 온다), NC 에만 있는 번호를 더한다.
+    둘 다 없으면 이 Job 에 이미 들어간 워킹스텝에서 읽는다.
     파일은 아직 디스크에 쓰기 전이라 업로드한 내용(바이트열)을 그대로 파싱한다.
     """
     st.markdown("---")
@@ -481,6 +486,11 @@ def _render_tool_section(file_nc, job_pk, disabled, stock=None):
                               f"NC `{file_nc.name}`")
     except Exception as e:
         st.warning(f"업로드한 파일에서 공구 번호를 읽지 못했습니다: {e}", icon=":material/warning:")
+    if job_plan.follows:
+        with engine.connect() as conn:
+            planned = job_plan.tools(conn, job_pk)
+        if planned:
+            called, origin = _with_nc_tools(planned, called), f"공정계획 `{job_plan.program}`"
 
     existing = {}
     if job_pk is not None:
@@ -516,6 +526,28 @@ def _to_float(text_value):
         return None
 
 
+def _pick_project(base_raw_dir):
+    return (st.selectbox(
+        "프로젝트 (Project)",
+        options=_list_projects(base_raw_dir),
+        index=None,
+        placeholder="선택 또는 새 이름 입력",
+        accept_new_options=True,
+        key="dl_project",
+    ) or "").strip()
+
+
+def _pick_part(base_raw_dir, project_name):
+    return (st.selectbox(
+        "부품 (Part)",
+        options=_list_parts(base_raw_dir, project_name),
+        index=None,
+        placeholder="선택 또는 새 이름 입력",
+        accept_new_options=True,
+        key="dl_part",
+    ) or "").strip()
+
+
 def render_data_upload():
     st.subheader("외부 데이터 삽입")
     st.markdown("로컬에 있는 가공 데이터를 직접 업로드하여 파이프라인에 삽입합니다.")
@@ -534,6 +566,18 @@ def render_data_upload():
     base_raw_dir = RAW_DATA_DIR
     os.makedirs(base_raw_dir, exist_ok=True)
 
+    purpose = st.radio("업로드 목적", (RUN_PURPOSE, PLAN_PURPOSE), horizontal=True, key="dl_purpose")
+    if purpose == PLAN_PURPOSE:
+        st.markdown("#### 공정계획 선등록")
+        st.caption("프로젝트와 부품은 목록에서 고르거나, 없는 이름을 직접 입력하면 새로 만들어집니다.")
+        c_project, c_part = st.columns(2)
+        with c_project:
+            project_name = _pick_project(base_raw_dir)
+        with c_part:
+            part_name = _pick_part(base_raw_dir, project_name)
+        render_plan_registration(project_name, part_name)
+        return
+
     # ------------------------------------------------------------------ Part 입력
     st.markdown("#### Part 입력")
     st.caption("목록에서 고르거나, 없는 이름을 직접 입력하면 새로 만들어집니다.")
@@ -545,26 +589,9 @@ def render_data_upload():
     col_p, col_t, col_m, col_j = st.columns([1, 1, 1, 1.3])
 
     with col_p:
-        project_name = st.selectbox(
-            "프로젝트 (Project)",
-            options=_list_projects(base_raw_dir),
-            index=None,
-            placeholder="선택 또는 새 이름 입력",
-            accept_new_options=True,
-            key="dl_project",
-        )
-        project_name = (project_name or "").strip()
-
+        project_name = _pick_project(base_raw_dir)
     with col_t:
-        part_name = st.selectbox(
-            "부품 (Part)",
-            options=_list_parts(base_raw_dir, project_name),
-            index=None,
-            placeholder="선택 또는 새 이름 입력",
-            accept_new_options=True,
-            key="dl_part",
-        )
-        part_name = (part_name or "").strip()
+        part_name = _pick_part(base_raw_dir, project_name)
 
     part_ready = bool(project_name and part_name)
     part_known, material_now = _part_material(part_name) if part_ready else (False, None)
@@ -718,7 +745,8 @@ def render_data_upload():
         st.caption("가공 차수(Job)를 선택하거나 '새 Job 생성'을 고르면 아래 업로더가 열립니다.")
     else:
         st.caption("가공 요약은 **TDMS**(가공 시작·종료·절삭시간·부하)와 **NC**(절삭 이동거리·워킹스텝)로 "
-                   "계산합니다. **새 Job 은 두 파일이 모두 필요합니다.** NC 는 최대 15MB.")
+                   "계산합니다. **새 Job 은 두 파일이 모두 필요합니다.** 공정계획을 따르는 Job 은 워킹스텝이 계획에서 "
+                   "오므로 NC 가 없어도 됩니다. NC 는 최대 15MB.")
 
     existing_files_info = {}
     existing_job_pk = None
@@ -728,12 +756,14 @@ def render_data_upload():
         existing_job_pk = _job_id_of(project_name, part_name, existing_job_folder)
 
     off = not job_ready
+    job_plan = render_job_plan(project_name, part_name, existing_job_pk,
+                               existing_job_folder and f"{project_name}/{part_name}/{existing_job_folder}", disabled=off)
     col_f1, col_f2 = st.columns(2)
     with col_f1:
         st.markdown("**필수**")
         file_tdms = _uploader("TDMS 센서·CNC 기록 (.tdms) (1개)", "uploader_tdms",
                               types=["tdms"], done_name=existing_files_info.get('tdms'), disabled=off)
-        file_nc = _uploader("NC 가공코드 (.nc) (1개) - 15MB 제한", "uploader_nc",
+        file_nc = _uploader("NC 가공코드 (.nc) (1개) - 15MB 제한" + (" · 공정계획이 있어 선택" if job_plan.follows else ""), "uploader_nc",
                             types=["nc"], done_name=existing_files_info.get('nc'), disabled=off)
     with col_f2:
         st.markdown("**선택**")
@@ -746,10 +776,10 @@ def render_data_upload():
     if job_ready:
         st.caption("장비 로그는 장비가 계산한 값(채터 수준·소리·절삭계수 추정 등)을 남기고 싶을 때만 올리면 됩니다. "
                    "회전수·이송·부하 요약은 TDMS 로 계산합니다.")
-        _render_program_check(file_tdms, file_nc, existing_job_pk)
+        _render_program_check(file_tdms, file_nc, existing_job_pk, job_plan)
 
     # ------------------------------------------------------------ 사용 공구
-    tool_picks = (_render_tool_section(file_nc, existing_job_pk, disabled=off, stock=stock_pick or stock_now)
+    tool_picks = (_render_tool_section(file_nc, existing_job_pk, off, job_plan, stock=stock_pick or stock_now)
                   if job_ready else {})
 
     # ------------------------------------------------------------ 가공 기록 입력
@@ -809,7 +839,7 @@ def render_data_upload():
         return all(f.size <= max_mb * 1024 * 1024 for f in files)
 
     job_files = [file_tdms, file_nc, file_log, file_roughness, file_others]
-    still_missing = missing_core_inputs(existing_files_info, file_tdms, file_nc) if job_ready else []
+    still_missing = missing_core_inputs(existing_files_info, file_tdms, file_nc, job_plan.follows) if job_ready else []
 
     if not check_size(file_nc, 15) or not check_size(file_cad, 15):
         st.error("오류: NC, CAD 파일은 15MB를 초과할 수 없습니다.")
@@ -819,12 +849,15 @@ def render_data_upload():
             st.error("오류: 업로드할 CAD 파일을 선택하세요. "
                      "(가공 데이터를 넣으려면 Job을 먼저 지정하세요)")
             return
+    elif job_plan.problem:
+        st.error(f"오류: {job_plan.problem}")
+        return
     elif is_new_job and still_missing:
         # TDMS 나 NC 가 빠진 새 Job 은 가공 요약이 반쪽으로 남는다 (예전 XML 이 하던 역할을 둘이 나눠 맡는다).
-        st.error("오류: 새 Job 에는 TDMS 와 NC 가 모두 필요합니다. "
+        st.error(("오류: 새 Job 에는 TDMS 가 필요합니다. " if job_plan.follows else "오류: 새 Job 에는 TDMS 와 NC 가 모두 필요합니다. ")
                  + " · ".join(f"{label}(→ {role})" for label, role in still_missing) + " 이(가) 없습니다.")
         return
-    elif not any(job_files) and not file_cad:
+    elif not any(job_files) and not file_cad and not job_plan.changes:
         st.error("오류: 업로드할 파일을 최소 한 개 이상 선택해주세요.")
         return
 
@@ -856,6 +889,18 @@ def render_data_upload():
         target_job_dir = os.path.join(base_raw_dir, project_name, part_name, existing_job_folder)
         os.makedirs(target_job_dir, exist_ok=True)
         attr_job_id = _job_id_of(project_name, part_name, existing_job_folder)
+
+    # 공정계획은 다른 파일보다 먼저 놓는다. 수집기가 계획을 먼저 읽으면 NC 로 워킹스텝을 만들었다가 바꾸는 일이 없다.
+    # Job 을 계획에 연결하는 것도 이 파일을 읽은 수집기다 (화면은 job.workplan_id 를 적지 않는다).
+    if job_plan.changes:
+        from parsers.stepnc_xml_parser import put_plan_in_job
+        try:
+            put_plan_in_job(new_folder if is_new_job else f"{project_name}/{part_name}/{existing_job_folder}",
+                            job_plan.chosen.raw, job_plan.file_name)
+        except (OSError, ValueError) as e:
+            st.error(f"오류: 공정계획 파일을 Job 폴더에 두지 못해 업로드를 중단했습니다. ({e})"
+                     + (f" Job {attr_job_id} 은(는) 만들어져 있으니 다시 올릴 때 그 Job 을 고르세요." if is_new_job else ""))
+            return
 
     # 소재는 부품에 붙는다. 파일을 놓기 전에 적어 둔다 — 장비가 수집 폴더에 XML 을 떨어뜨려도 사람이 정한
     # 소재가 이미 있어 XML 의 MaterialCode 가 덮어쓰지 않는다(비어 있을 때만 채움). 부품이 아직 없으면
@@ -891,7 +936,7 @@ def render_data_upload():
             f_out.write(uploaded_file.getbuffer())
         return 1
 
-    saved_count = 0
+    saved_count = int(job_plan.changes)
 
     if file_cad:
         os.makedirs(cad_dir, exist_ok=True)
@@ -935,6 +980,9 @@ def render_data_upload():
         st.info(f"Job `{attr_job_id}` 의 폴더 번호는 `{os.path.basename(target_job_dir)}` 입니다. "
                 f"`{attr_job_id}` 번 폴더는 이미 쓰고 있어 비어 있는 다음 번호를 썼습니다.",
                 icon=":material/folder:")
+    if job_plan.changes:
+        st.success(f"공정계획: 수집기가 파일을 읽으면 이 Job 이 `{job_plan.program}` 계획에 연결됩니다.",
+                   icon=":material/assignment:")
     if material_written:
         st.success(f"소재 반영: 부품 `{part_name}` → `{material_written}`", icon=":material/category:")
     if attr_written:

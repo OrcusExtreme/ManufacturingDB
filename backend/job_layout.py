@@ -123,6 +123,15 @@ def subdir_path(job_dir, kind, create=False):
     return target
 
 
+def free_path(folder, name):
+    """folder 에서 아직 쓰지 않는 파일 경로. 같은 이름이 있으면 'a (2).xml' 처럼 번호를 붙인다."""
+    stem, extension = os.path.splitext(name)
+    path, number = os.path.join(folder, name), 2
+    while os.path.exists(path):
+        path, number = os.path.join(folder, f"{stem} ({number}){extension}"), number + 1
+    return path
+
+
 def find_files(job_dir, kind, extensions):
     """Job 폴더에서 해당 종류의 파일을 찾는다 (하위 폴더 우선, 없으면 Job 루트).
 

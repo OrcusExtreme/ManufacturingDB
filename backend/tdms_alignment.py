@@ -449,13 +449,18 @@ def _program_mismatch(cut, *others) -> bool:
     return any(same_program(name, cut) is False for name in others)
 
 
-def window_with_plan(window, plan_program, nc_sha256):
-    """이미 판별해 둔 가공 구간(job.machining_window)에 공정계획의 값을 더한 새 dict.
+# 가공 구간에 적는 공정계획의 값 (job_manager.plan_window_values). 공정계획에 연결된 Job 의 JSON 에만 있다
+PLAN_WINDOW_KEYS = ("plan_program", "plan_reference", "plan_cutting_distance")
+
+
+def window_with_plan(window, plan_program, nc_sha256, **plan_values):
+    """이미 판별해 둔 가공 구간(job.machining_window)에 공정계획의 값을 더한 새 dict. 앞서 연결했던 계획의 값은 뺀다.
 
     TDMS 를 처리한 뒤에 계획이 도착해도, 계획이 먼저 온 경우와 같은 내용이 되게 한다. nc_sha256 은 그 구간을 판별할 때
     NC 를 썼는데 어느 NC 인지 적혀 있지 않을 때(V3.3.5 까지 변환한 Job)만 채운다.
     """
-    window = {**window, "plan_program": plan_program}
+    window = {**{key: value for key, value in window.items() if key not in PLAN_WINDOW_KEYS},
+              "plan_program": plan_program, **plan_values}
     if window.get("nc_reference") and nc_sha256 and not window.get("nc_sha256"):
         window["nc_sha256"] = nc_sha256
     window["program_mismatch"] = _program_mismatch(window.get("program_name"), window.get("nc_program"), plan_program)
@@ -562,8 +567,11 @@ class MachiningWindow:
     # 가공 요약을 계산할 때(tdms_visualizer._apply_window_to_job) 채운다. 위치 채널이 없으면 None.
     position_jumps: Optional[int] = None
     position_jump_mm: Optional[float] = None
-    # 공정계획(STEP-NC XML)에 연결된 Job 에만 있다: 계획의 프로그램 이름
+    # 공정계획(STEP-NC XML)에 연결된 Job 에만 있다: 계획의 프로그램 이름 · 계획값의 출처("stepnc_xml") · 계획 절삭 거리의
+    # 합(mm). 거리는 job.cutting_moving_distance(실측)에 섞지 않고 여기에만 적는다. 거리를 모르는 스텝이 있으면 합도 없다.
     plan_program: Optional[str] = None
+    plan_reference: Optional[str] = None
+    plan_cutting_distance: Optional[float] = None
     # 판별에 쓴 NC 의 SHA-256. 그 뒤에 이 Job 의 기준 NC 가 바뀌었는지 가린다 (tdms_visualizer._needs_processing).
     # NC 없이 판별했거나 V3.3.5 까지 변환한 Job 의 JSON 에는 없다.
     nc_sha256: Optional[str] = None
@@ -642,7 +650,7 @@ class MachiningWindow:
         d["local_cycle_end"] = iso(self.local_cycle_end)
         d["local_first_cut"] = iso(self.local_first_cut)
         d["program_mismatch"] = self.program_mismatch
-        for key in ("plan_program", "nc_sha256", "nc_looked_for"):
+        for key in (*PLAN_WINDOW_KEYS, "nc_sha256", "nc_looked_for"):
             if d[key] is None:
                 del d[key]
         return d

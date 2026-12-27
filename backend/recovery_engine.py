@@ -7,9 +7,11 @@ from sqlalchemy.orm import Session
 from DB.database import engine
 from DB.models import (
     Job, JobFileArchive, WorkplanFileArchive,
-    LogFileArchive, CadFileArchive, Workplan, Part
+    LogFileArchive, CadFileArchive, Tool, Workplan, Part
 )
 import job_layout
+from job_manager import PLAN_SOURCE_STEPNC, is_protected_plan, job_nc_files
+from parsers.stepnc_xml_parser import find_plan_file, plan_file_name, plan_hash_of
 from vault_manager import get_abs_vault_path, get_abs_raw_data_path, get_rel_raw_data_path
 import vault_layout
 from file_archive import (archive_path, get_or_create_job_archive,
@@ -58,14 +60,20 @@ def get_job_archive_files(job_id):
             'cad': []
         }
         
-        # 1. XML
-        abs_p = vault_layout.find_job_xml(job)
-        if abs_p:
-            file_map['xml'].append((abs_p, os.path.basename(abs_p),
-                                    f"{job_layout.XML_DIR}/{os.path.basename(abs_p)}"))
+        # 1. XML — 장비 XML 과, 이 Job 이 따른 공정계획의 사본
+        for xml_kind in ("WorkModel", "step_nc_plan"):
+            abs_p = vault_layout.find_job_xml(job, kind=xml_kind)
+            if abs_p:
+                file_map['xml'].append((abs_p, os.path.basename(abs_p),
+                                        f"{job_layout.XML_DIR}/{os.path.basename(abs_p)}"))
                 
         # 2. NC — 원본 폴더가 지워졌을 수 있으므로 보관소도 본다.
-        if job.workplan_id:
+        if is_protected_plan(job.workplan):
+            # 계획에 붙은 NC 는 그 계획을 쓰는 다른 Job 의 것일 수 있다. 이 Job 폴더의 NC 만 본다.
+            for abs_p in job_nc_files(job, job.workplan.program_code)[:1]:
+                nc_name = os.path.basename(abs_p)
+                file_map['nc'].append((abs_p, nc_name, f"{job_layout.NC_DIR}/{nc_name}"))
+        elif job.workplan_id:
             wp_archive = session.query(WorkplanFileArchive).filter_by(workplan_id=job.workplan_id).first()
             raw = wp_archive.nc_raw_path if wp_archive else None
             for abs_p in (get_abs_raw_data_path(raw) if raw else None,
@@ -135,20 +143,101 @@ def get_job_archive_files(job_id):
                 
         return file_map
 
-def _already_has(dest_dir, kind, extensions):
+def _already_has(dest_dir, kind, extensions, xml_kind=None):
     """해당 분류 폴더에 그 종류의 파일이 이미 있으면 True.
 
     Vault 는 XML 을 항상 'metadata.xml' 이라는 표준 이름으로 보관하므로, 원본이 멀쩡히
     있는 폴더에 복원을 한 번 더 돌리면 원래 파일 옆에 metadata.xml 이 하나 더 생겼다.
     NC 도 program_code 로 이름을 만들어 원본 파일명과 다를 수 있다. 파일 이름이 아니라
     '그 종류가 이미 있는지'로 판단해야 복원이 몇 번을 돌아도 같은 결과가 된다.
+
+    XML/ 에는 장비 XML 과 공정계획 사본이 함께 있다. xml_kind 로 어느 쪽인지 주지 않으면 하나가 다른 하나를 가려서,
+    계획만 남은 폴더에 장비 XML 이 돌아오지 않는다 (vault_layout.is_xml_kind).
     """
     folder = os.path.join(dest_dir, kind)
     if not os.path.isdir(folder):
         return False
     suffixes = tuple(e.lower() for e in extensions)
-    return any(n.lower().endswith(suffixes) for n in os.listdir(folder)
-               if os.path.isfile(os.path.join(folder, n)))
+    return any(n.lower().endswith(suffixes) and (xml_kind is None or vault_layout.is_xml_kind(os.path.join(folder, n), xml_kind))
+               for n in os.listdir(folder) if os.path.isfile(os.path.join(folder, n)))
+
+
+def _is_nc_of_job(job, archive):
+    """Workplan 에 저장된 NC 가 이 Job 의 것인지.
+
+    NC 로 만든 Workplan 은 NC 의 내용이 곧 신원이라 늘 그렇다. 공정계획은 여러 Job 이 함께 쓰고 저장된 NC 는 그중 한
+    Job 의 것이다. 다른 Job 의 NC 를 넣으면 다시 수집할 때 그 Job 의 가공 구간이 엉뚱한 NC 로 판별된다.
+    """
+    if not is_protected_plan(job.workplan):
+        return True
+    used = (job.machining_window or {}).get("nc_sha256")
+    if used:
+        return used == archive.nc_file_sha256
+    return (archive.nc_raw_path or "").lower().startswith(f"{job.source_folder}/".lower())
+
+
+def _put_plan(session, workplan_id, plan_xml_hash, destination):
+    """공정계획 원문을 destination 에 놓는다. 원본 → 보관소 → DB 순으로 찾는다. 놓지 못하면 알리고 False.
+
+    그 계획의 내용이 맞는 것만 쓴다. 같은 이름으로 고쳐 넣은 파일이나 깨진 파일을 놓으면 다시 수집할 때 다른 계획이 된다.
+    """
+    raw_path = session.query(WorkplanFileArchive.stepnc_xml_raw_path).filter_by(workplan_id=workplan_id).scalar()
+    for path in (get_abs_raw_data_path(raw_path), vault_layout.find_workplan_stepnc_xml(raw_path)):
+        if path and os.path.isfile(path) and plan_hash_of(path) == plan_xml_hash:
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+            shutil.copy2(path, destination)
+            return True
+    content = session.query(WorkplanFileArchive.stepnc_xml_content).filter_by(workplan_id=workplan_id).scalar()
+    if content and plan_hash_of(content) == plan_xml_hash:
+        return _copy_from_vault_or_blob(None, content, destination)
+    print(f"[경고] 공정계획 Workplan {workplan_id} 의 원문이 보관소에도 DB 에도 온전하지 않아 되돌리지 못했습니다: "
+          f"{raw_path or os.path.basename(destination)}")
+    return False
+
+
+def restore_part_stepnc_plans(part_code, out_root=None):
+    """부품 폴더(STEPNC_Plans/)의 공정계획 원문을 되돌리고, 놓은 파일의 경로 목록을 돌려준다.
+
+    out_root 를 주지 않으면 원본 폴더의 원상 복구다. 거기 있다가 없어진 파일만 놓는다. 이미 있는 파일은 건드리지 않는다.
+    out_root(전체 복구 ZIP 을 만들 폴더)를 주면 그 아래에 놓고, Job 폴더에 딸려 가지 않는 계획(Job 이 없는 것)도 함께 놓는다.
+    """
+    placed = []
+    with Session(engine) as session:
+        part = session.get(Part, part_code)
+        plans = (session.query(Workplan.workplan_id, Workplan.plan_xml_hash, Workplan.program_code,
+                               WorkplanFileArchive.stepnc_xml_raw_path, Workplan.jobs.any())
+                 .outerjoin(WorkplanFileArchive, WorkplanFileArchive.workplan_id == Workplan.workplan_id)
+                 .filter(Workplan.part_code == part_code, Workplan.plan_source == PLAN_SOURCE_STEPNC)
+                 .order_by(Workplan.workplan_id).all())
+
+        def in_plan_folder(raw):        # 원본 폴더 밖의 파일을 읽어 넣은 계획은 절대경로가 적혀 있다
+            return bool(raw) and not os.path.isabs(raw) and any(job_layout.is_stepnc_dir(n) for n in raw.split("/")[:-1])
+
+        # 제자리가 있는 파일을 먼저 놓아야 이름이 겹칠 때 그 파일이 원래 이름을 갖는다
+        for workplan_id, plan_hash, program, raw_path, has_jobs in sorted(plans, key=lambda p: not in_plan_folder(p[3])):
+            if in_plan_folder(raw_path):
+                rel = raw_path
+            elif out_root and not has_jobs:
+                folder = vault_layout.stepnc_dir_rel(part.project_code or "Unknown", part.part_name)
+                rel = f"{folder}/{plan_file_name(raw_path, program)}"
+            else:
+                continue
+            destination = os.path.join(out_root or RAW_DATA_DIR, *rel.split("/"))
+            folder, name = os.path.split(destination)
+            if out_root:
+                destination = job_layout.free_path(folder, name)
+            elif os.path.exists(destination):
+                continue
+            else:
+                same = find_plan_file(folder, plan_hash)
+                if same:        # 이름만 바꾼 파일이다. 원문 경로가 옛 이름에 남아 있으면 그 파일을 고쳐도 수정본인 줄 모른다
+                    session.query(WorkplanFileArchive).filter_by(workplan_id=workplan_id, stepnc_xml_raw_path=raw_path).update(
+                        {"stepnc_xml_raw_path": f"{raw_path.rsplit('/', 1)[0]}/{same}"}, synchronize_session=False)
+                    session.commit()
+                    continue
+            if _put_plan(session, workplan_id, plan_hash, destination):
+                placed.append(destination)
+    return placed
 
 
 def _restore_job_files(session, job, dest_dir, raw_root, folder_name):
@@ -184,16 +273,25 @@ def _restore_job_files(session, job, dest_dir, raw_root, folder_name):
     # 15MB 이하 원본만 DB 에 들어 있으므로, 보관소가 비어 있는 XML·NC·CAD 만 여기서 살린다.
     job_archive = session.query(JobFileArchive).filter_by(job_id=job.job_id).first()
     if (job_archive and job_archive.xml_file_content
-            and not _already_has(dest_dir, job_layout.XML_DIR, ('.xml',))):
+            and not _already_has(dest_dir, job_layout.XML_DIR, ('.xml',), "WorkModel")):
         xml_dest = os.path.join(job_layout.subdir_path(dest_dir, job_layout.XML_DIR, create=True),
                                 "metadata.xml")
         if _copy_from_vault_or_blob(None, job_archive.xml_file_content, xml_dest):
             restored_files += 1
 
+    # 공정계획 사본은 Job 과 계획을 잇는 유일한 근거다. 없으면 다시 수집할 때 이 Job 이 계획에 연결되지 않는다.
+    if is_protected_plan(job.workplan):
+        xml_dir = job_layout.subdir_path(dest_dir, job_layout.XML_DIR)
+        if not find_plan_file(xml_dir, job.workplan.plan_xml_hash):
+            raw_path = session.query(WorkplanFileArchive.stepnc_xml_raw_path).filter_by(workplan_id=job.workplan_id).scalar()
+            plan_dest = job_layout.free_path(xml_dir, plan_file_name(raw_path, job.workplan.program_code))
+            if _put_plan(session, job.workplan_id, job.workplan.plan_xml_hash, plan_dest):
+                restored_files += 1
+
     if job.workplan_id and not _already_has(dest_dir, job_layout.NC_DIR, ('.nc',)):
         wp_archive = session.query(WorkplanFileArchive).filter_by(
             workplan_id=job.workplan_id).first()
-        if wp_archive and wp_archive.nc_file_content:
+        if wp_archive and wp_archive.nc_file_content and _is_nc_of_job(job, wp_archive):
             nc_name = (os.path.basename(str(wp_archive.nc_raw_path).replace("\\", "/"))
                        if wp_archive.nc_raw_path else f"WP{job.workplan_id}.nc")
             nc_dest = os.path.join(
@@ -271,9 +369,29 @@ def restore_single_job_to_raw_data(job_id_or_source_folder):
         return dest_dir, restored_files
 
 
+def _export_tool_master(output_dir):
+    """공구 마스터의 정본(공구 마스터.xml)을 output_dir 에 적는다. DB 의 지금 내용이 먼저고, 없으면 보관본이다."""
+    destination = os.path.join(output_dir, vault_layout.tool_master_xml_rel())
+    try:
+        from tool_inserter import export_tool_master_xml
+        with Session(engine) as session:
+            has_tools = session.query(Tool.tool_id).first() is not None
+        if has_tools:
+            _copy_from_vault_or_blob(None, export_tool_master_xml(), destination)
+            return
+    except Exception as e:
+        print(f"[경고] DB 의 공구 마스터를 내보내지 못해 보관본을 씁니다: {e}")
+    kept = vault_layout.abs_if_exists(vault_layout.tool_master_xml_rel())
+    if kept:
+        shutil.copy2(kept, destination)
+
+
 def recover_all_jobs(base_output_dir="recovered_data"):
     """
-    DB에 저장된 모든 Job과 연관된 원본 파일을 지정된 디렉토리로 일괄 복구합니다.
+    DB에 저장된 모든 Job과 연관된 원본 파일, 부품 폴더의 공정계획, 공구 마스터를 지정된 디렉토리로 일괄 복구합니다.
+
+    결과는 원본 폴더(machining_raw_data)와 같은 배치라, 그대로 옮겨 놓으면 수집기가 DB 를 다시 채웁니다.
+    돌려주는 값은 Job 의 수입니다.
     """
     if not os.path.exists(base_output_dir):
         os.makedirs(base_output_dir)
@@ -329,7 +447,14 @@ def recover_all_jobs(base_output_dir="recovered_data"):
             _restore_job_files(session, job, job_dir, base_output_dir, folder_name)
 
             recovered_count += 1
-            
+
+        # Job 이 하나도 없는 계획(미리 등록한 계획)은 위 순회에 나오지 않는다. 계획이 있는 부품을 따로 돈다.
+        parts = [code for (code,) in session.query(Workplan.part_code)
+                 .filter(Workplan.plan_source == PLAN_SOURCE_STEPNC).distinct()]
+    for part_code in parts:
+        restore_part_stepnc_plans(part_code, base_output_dir)
+    _export_tool_master(base_output_dir)
+
     return recovered_count
 
 def create_recovery_zip():
