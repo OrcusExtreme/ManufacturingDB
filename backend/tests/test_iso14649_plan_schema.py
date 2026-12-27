@@ -5,14 +5,13 @@ docs/iso14649_milling_xml_guideline.md P1 의 완료 기준을 시험으로 고�
   - NC 파서가 만들 수 있는 형상 · 공정 · 전략 이름이 모두 XSD 에 있다
   - 태그 · 속성마다 필수/선택, 반복 가능 여부, 받는 값이 정한 표와 같고 참조(feature_refs · operation_ref)가 끊기지 않는다
 
-P1 은 규격만 정하는 단계라 변환 코드(stepnc_xml_parser.py, P4)가 아직 없다. 여기서는 가이드라인 P4.4 의
-매핑표를 그대로 옮긴 짧은 함수(plan_from_steps · steps_from_plan)로 규격이 값을 다 담을 수 있는지를 본다.
+변환은 실제 코드(parsers/stepnc_xml_parser.py 의 plan_from_steps · steps_from_plan)로 한다. 파일 하나를 읽어 DB 에
+넣는 과정과 그 밖의 규칙은 test_stepnc_xml_parser.py 가 본다.
 
 실제 MySQL 은 쓰지 않는다 (DB 를 거친 값은 인메모리 SQLite 로 확인한다).
 """
 import copy
 import functools
-import math
 import os
 import sys
 
@@ -28,7 +27,8 @@ if backend_dir not in sys.path:
 from DB.models import Part, Workingstep, Workplan
 from parsers import nc_geometry
 from parsers.nc_parser import parse_nc_cutting_conditions
-from tool_codes import format_tool_code
+from parsers import stepnc_xml_parser
+from parsers.stepnc_xml_parser import plan_from_steps, steps_from_plan
 from xml_safe import safe_xml_parser
 
 SCHEMAS = os.path.join(os.path.dirname(backend_dir), "docs", "schemas")
@@ -53,7 +53,7 @@ def _errors(tree):
 
 
 # ---------------------------------------------------------------------------
-# 매핑표를 옮긴 변환 (P4.4 · P4.6)
+# 왕복하는 값 (P4.4 의 매핑표)
 # ---------------------------------------------------------------------------
 STEP_COLUMNS = (
     "step_order", "tool_number", "xml_tool_code", "operation_type", "feed_rate", "spindle_speed", "depth_of_cut",
@@ -79,250 +79,9 @@ OPERATIONS = _schema_names("OperationsType") - {"unclassified_operation"}
 FEATURES = _schema_names("FeaturesType") - {"unclassified_feature"}
 
 
-def _add(parent, tag, value):
-    """값이 있을 때만 태그를 만든다. 실수는 repr 로 적어 한 자리도 잃지 않는다."""
-    if value is not None:
-        etree.SubElement(parent, tag).text = repr(value) if isinstance(value, float) else str(value)
-
-
-def _add_position(parent, tag, position):
-    if position is not None:
-        box = etree.SubElement(parent, tag)
-        for axis in "XYZ":
-            _add(box, axis.lower(), position[axis])
-
-
-def _add_feature(parent, step):
-    geometry = step["feature_geometry"] or {}
-    assert set(geometry) <= GEOMETRY_KEYS, "규격에 자리가 없는 형상 값"
-    feature = etree.SubElement(parent, step["feature_type"] or "unclassified_feature")
-    _add(feature, "its_id", f"F{step['feature_no']}")
-    _add(feature, "feature_no", step["feature_no"])
-    for key in GEOMETRY_NUMBERS:
-        _add(feature, key, geometry.get(key))
-    for axis in "xy":
-        if axis in geometry:
-            low, high = geometry[axis]
-            etree.SubElement(feature, f"{axis}_range", min=repr(low), max=repr(high))
-    if "walls" in geometry:
-        etree.SubElement(feature, "walls", {side: geometry["walls"][side] for side in SIDES})
-    if "ends" in geometry:
-        _add(feature, "ends", " ".join(geometry["ends"]))
-    _add(feature, "hole_count", geometry.get("holes"))
-    if "positions" in geometry:
-        box = etree.SubElement(feature, "positions")
-        for x, y in geometry["positions"]:
-            etree.SubElement(box, "position", x=repr(x), y=repr(y))
-    _add(feature, "bottom", geometry.get("bottom"))
-    _add(feature, "basis", geometry.get("basis"))
-
-
-def _add_operation(parent, step):
-    name = step["operation_type"]
-    operation = etree.SubElement(parent, name if name in OPERATIONS else "unclassified_operation")
-    _add(operation, "its_id", f"OP{step['step_order']:02d}")
-    if name not in OPERATIONS:
-        _add(operation, "operation_label", name)
-    reference = etree.SubElement(operation, "tool_reference")
-    if step["xml_tool_code"] is not None:
-        _add(reference, "tool_num", step["tool_number"])
-    technology = etree.SubElement(operation, "technology")
-    if step["spindle_speed"] is not None:
-        _add(etree.SubElement(technology, "spindle_speed"), "rot_speed", step["spindle_speed"])
-    _add(technology, "feed_rate", step["feed_rate"])
-    strategy = etree.SubElement(operation, "its_machining_strategy")
-    if step["strategy"] is not None:
-        strategy.set("type", step["strategy"])
-    _add(strategy, "axial_cutting_depth", step["depth_of_cut"])
-    _add(strategy, "radial_cutting_depth", step["radial_cutting_depth"])
-
-
-def _add_nc_reference(parent, lines):
-    if lines is not None and None not in lines:
-        etree.SubElement(parent, "nc_reference", line_start=str(lines[0]), line_end=str(lines[1]))
-
-
-def _add_toolpaths(parent, toolpaths):
-    if toolpaths is None:
-        return
-    its_list = etree.SubElement(etree.SubElement(parent, "its_toolpath"), "its_list")
-    for path in toolpaths:
-        assert set(path) == {"nc_lines", "start", "end", "z", "stage", "ap", "ae", "length", "volume"}
-        toolpath = etree.SubElement(its_list, "toolpath")
-        _add_nc_reference(toolpath, path["nc_lines"])
-        _add_position(toolpath, "start_position", path["start"])
-        _add_position(toolpath, "end_position", path["end"])
-        for key in ("z", "stage", "ap", "ae", "length", "volume"):
-            _add(toolpath, key, path[key])
-
-
-def plan_from_steps(steps, part=None, program_code="O0000"):
-    """workingstep 행 -> 계획 XML (NC 역생성 규칙, P4.6). id 는 이름이 아니라 번호로 만든다."""
-    part = part or {}
-    root = etree.Element("step_nc_plan", schema_version="1.0", standard="ISO-14649-11", process_type="milling",
-                         generated_from="NC")
-    workpiece = etree.SubElement(root, "workpiece")
-    _add(workpiece, "its_id", "WP1")
-    _add(workpiece, "project_code", part.get("project_code"))
-    _add(workpiece, "part_name", part.get("part_name"))
-    if part.get("stock_x") is not None:
-        block = etree.SubElement(workpiece, "its_boundary_geometry", type="block")
-        _add(block, "stock_origin", part.get("stock_origin"))
-        for axis in "xyz":
-            _add(block, axis, part[f"stock_{axis}"])
-    if part.get("material_code") is not None:
-        _add(etree.SubElement(workpiece, "its_material"), "material_identifier", part["material_code"])
-    features, operations = etree.SubElement(root, "features"), etree.SubElement(root, "operations")
-    plan = etree.SubElement(etree.SubElement(root, "work_plans"), "work_plan")
-    _add(plan, "its_id", "PLAN1")
-    _add(plan, "program_code", program_code)
-    workingsteps = etree.SubElement(plan, "workingsteps")
-    written = {}
-    for step in steps:
-        if step["feature_no"] is not None:
-            shape = (step["feature_type"], step["feature_geometry"])
-            if step["feature_no"] not in written:
-                _add_feature(features, step)
-                written[step["feature_no"]] = shape
-            assert written[step["feature_no"]] == shape, "같은 형상 번호인데 형상이 다르다"
-        else:
-            assert step["feature_type"] is None and step["feature_geometry"] is None
-        _add_operation(operations, step)
-        ws = etree.SubElement(workingsteps, "working_step")
-        _add(ws, "its_id", f"WS{step['step_order']:02d}")
-        _add(ws, "order", step["step_order"])
-        refs = etree.SubElement(ws, "feature_refs")
-        if step["feature_no"] is not None:
-            _add(refs, "str", f"F{step['feature_no']}")
-        _add(ws, "operation_ref", f"OP{step['step_order']:02d}")
-        if step["nc_line_start"] is not None:
-            _add_nc_reference(ws, [step["nc_line_start"], step["nc_line_end"]])
-        _add(ws, "pass_count", step["pass_count"])
-        _add_position(ws, "start_position", step["start_position"])
-        _add_position(ws, "end_position", step["end_position"])
-        _add(ws, "cutting_distance", step["cutting_distance"])
-        _add(ws, "removed_volume", step["removed_volume"])
-        _add_toolpaths(ws, step["toolpaths"])
-    return root
-
-
 def _float(element, path):
     text = element.findtext(path)
     return None if text is None else float(text)
-
-
-def _int(element, path):
-    text = element.findtext(path)
-    return None if text is None else int(text)
-
-
-def _position(element, tag):
-    box = element.find(tag)
-    return None if box is None else {axis: _float(box, axis.lower()) for axis in "XYZ"}
-
-
-def _lines(element):
-    reference = element.find("nc_reference")
-    return None if reference is None else [int(reference.get("line_start")), int(reference.get("line_end"))]
-
-
-def _geometry(feature):
-    geometry = {key: _float(feature, key) for key in GEOMETRY_NUMBERS if feature.find(key) is not None}
-    for axis in "xy":
-        span = feature.find(f"{axis}_range")
-        if span is not None:
-            geometry[axis] = [float(span.get("min")), float(span.get("max"))]
-    walls = feature.find("walls")
-    if walls is not None:
-        geometry["walls"] = {side: walls.get(side) for side in SIDES}
-    ends = feature.findtext("ends")
-    if ends is not None:
-        words = {"through": "open open", "blind": "open wall", "closed": "wall wall"}.get(ends.strip(), ends)
-        geometry["ends"] = words.split()
-    if feature.find("hole_count") is not None:               # 드릴링 구멍: 모르는 지름 · 깊이도 칸은 둔다 (NC 파서와 같게)
-        geometry = {"diameter": None, "depth": None, **geometry, "holes": _int(feature, "hole_count")}
-    positions = feature.find("positions")
-    if positions is not None:
-        geometry["positions"] = [[float(p.get("x")), float(p.get("y"))] for p in positions]
-    for key in ("bottom", "basis"):
-        if feature.find(key) is not None:
-            geometry[key] = feature.findtext(key).strip()
-    return geometry or None
-
-
-def _length(a, b):
-    return math.dist([a[k] for k in "XYZ"], [b[k] for k in "XYZ"])
-
-
-def _toolpath(element, here):
-    """toolpath 하나 -> 아홉 키. 적힌 값이 먼저고, 없으면 contact 이동에서 구한다. here: 앞 이동의 끝."""
-    start = end = lowest = None
-    length = 0.0
-    for move in element.findall("moves/*"):
-        assert move.tag != "circular_move"                   # 호 길이 계산은 P4 의 몫이다
-        there = _position(move, "end_point")
-        if move.findtext("its_type") == "contact" and here is not None:
-            start, end = start or here, there
-            length += _length(here, there)
-            lowest = min(v for v in (lowest, here["Z"], there["Z"]) if v is not None)
-        here = there
-    explicit = {"nc_lines": _lines(element), "start": _position(element, "start_position"),
-                "end": _position(element, "end_position"), "z": _float(element, "z"),
-                "stage": element.findtext("stage"), "ap": _float(element, "ap"), "ae": _float(element, "ae"),
-                "length": _float(element, "length"), "volume": _float(element, "volume")}
-    computed = {"start": start, "end": end, "z": lowest, "length": round(length, 3) or None}
-    return {k: v if v is not None else computed.get(k) for k, v in explicit.items()}, here
-
-
-def steps_from_plan(root):
-    """계획 XML -> workingstep 20개 컬럼."""
-    features = {f.findtext("its_id").strip(): f for f in root.find("features").iterchildren(etree.Element)}
-    operations = {o.findtext("its_id").strip(): o for o in root.find("operations").iterchildren(etree.Element)}
-    steps, here = [], None
-    for ws in root.find("work_plans/work_plan/workingsteps"):
-        operation = operations[ws.findtext("operation_ref").strip()]
-        reference = ws.findtext("feature_refs/str")
-        feature = None if reference is None else features[reference.strip()]
-        strategy = operation.find("its_machining_strategy")
-        number = _int(operation, "tool_reference/tool_num")
-        paths = None
-        if ws.find("its_toolpath") is not None:
-            paths = []
-            for element in ws.find("its_toolpath/its_list"):
-                path, here = _toolpath(element, here)
-                paths.append(path)
-        known = paths or []
-        lines = _lines(ws) or ([min(p["nc_lines"][0] for p in known), max(p["nc_lines"][1] for p in known)]
-                               if known and all(p["nc_lines"] for p in known) else [None, None])
-        distance = _float(ws, "cutting_distance")
-        volume = _float(ws, "removed_volume")
-        count = _int(ws, "pass_count")
-        steps.append({
-            "step_order": _int(ws, "order"),
-            "tool_number": number or 0,
-            "xml_tool_code": format_tool_code(number),
-            "operation_type": operation.findtext("operation_label") if operation.tag == "unclassified_operation"
-            else operation.tag,
-            "feed_rate": _float(operation, "technology/feed_rate"),
-            "spindle_speed": _float(operation, "technology/spindle_speed/rot_speed"),
-            "depth_of_cut": _float(operation, "its_machining_strategy/axial_cutting_depth"),
-            "radial_cutting_depth": _float(operation, "its_machining_strategy/radial_cutting_depth"),
-            "pass_count": count if count is not None or paths is None else len(paths),
-            "nc_line_start": lines[0],
-            "nc_line_end": lines[1],
-            "start_position": _position(ws, "start_position") or (known[0]["start"] if known else None),
-            "end_position": _position(ws, "end_position") or (known[-1]["end"] if known else None),
-            "cutting_distance": distance if distance is not None
-            else round(sum(p["length"] or 0 for p in known), 3) or None,
-            "removed_volume": volume if volume is not None
-            else round(sum(p["volume"] or 0 for p in known), 1) or None,
-            "feature_no": None if feature is None else _int(feature, "feature_no"),
-            "feature_type": None if feature is None or feature.tag == "unclassified_feature" else feature.tag,
-            "feature_geometry": None if feature is None else _geometry(feature),
-            "strategy": None if strategy is None else strategy.get("type"),
-            "toolpaths": paths,
-        })
-    return steps
 
 
 def _reparsed(root):
@@ -431,7 +190,7 @@ def test_workingsteps_survive_xml(name):
     assert steps
     plan = _reparsed(plan_from_steps(steps))
     assert not _errors(plan)
-    assert steps_from_plan(plan) == steps
+    assert _columns(steps_from_plan(plan)) == steps
 
 
 def test_rows_read_from_the_database_survive_xml():
@@ -462,7 +221,7 @@ def test_rows_read_from_the_database_survive_xml():
                     for ws in sorted(plan.workingsteps, key=lambda ws: ws.step_order)]
             xml = _reparsed(plan_from_steps(rows, {c: getattr(part, c) for c in header}, plan.program_code))
             assert not _errors(xml)
-            assert steps_from_plan(xml) == rows
+            assert _columns(steps_from_plan(xml)) == rows
             workpiece = xml.find("workpiece")
             assert {"part_name": workpiece.findtext("part_name"), "project_code": workpiece.findtext("project_code"),
                     "material_code": workpiece.findtext("its_material/material_identifier"),
@@ -480,6 +239,8 @@ def test_schema_knows_every_name_the_nc_parser_uses():
                for stage in (nc_geometry.ROUGH, nc_geometry.FINISH)}
     assert milling | set(nc_geometry.DRILL_OPERATIONS.values()) <= OPERATIONS
     assert len(OPERATIONS) == 15
+    # 변환 코드가 아는 이름도 규격과 같다
+    assert (set(stepnc_xml_parser.FEATURES), set(stepnc_xml_parser.OPERATIONS)) == (FEATURES, OPERATIONS)
 
 
 # ---------------------------------------------------------------------------
@@ -497,7 +258,8 @@ def test_plan_sample_says_the_same_as_the_real_nc():
     same = [c for c in STEP_COLUMNS if c not in ("start_position", "cutting_distance", "feature_geometry", "toolpaths")]
     assert [{c: s[c] for c in same} for s in plan] == [{c: s[c] for c in same} for s in nc]
     for ours, theirs in zip(plan, nc):
-        shape = ours["feature_geometry"]
+        shape = dict(ours["feature_geometry"])
+        assert shape.pop("placement")                       # 계획에만 있는 값
         assert shape == {k: theirs["feature_geometry"][k] for k in shape}
         assert {"width", "length", "depth", "floor_z", "ends", "x", "y"} == set(shape)
         for mine, real in zip(ours["toolpaths"], theirs["toolpaths"], strict=True):
@@ -730,7 +492,7 @@ def test_reversed_tags_read_the_same():
         if element.tag not in lists:
             element[:] = reversed(element)
     assert not _errors(root)
-    assert steps_from_plan(root) == steps_from_plan(_sample())
+    assert _columns(steps_from_plan(root)) == _columns(steps_from_plan(_sample()))
 
 
 def test_an_arc_has_a_center_or_a_radius_but_not_both():

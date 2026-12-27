@@ -7,6 +7,10 @@ from sqlalchemy import text, inspect, create_engine
 from erd_component import render_interactive_erd, TABLE_METADATA
 
 
+# 'tool' 을 고쳐 저장했는데 ISO 14649 XML 로 적을 수 없는 공구 (저장 뒤 화면을 다시 그리므로 여기 남겨 둔다)
+TOOL_XML_PROBLEMS_KEY = "db_tool_xml_problems"
+
+
 def order_pk_first(columns, pk_cols):
     """PK 컬럼을 항상 맨 앞에 놓은 컬럼 순서를 돌려준다.
 
@@ -88,6 +92,12 @@ def db_auth_and_save_dialog(engine, current_table, pk_cols, edited_rows, added_r
                     params = {f"pk_{pk}_{row_idx}": pk_values[pk] for pk in pk_cols}
                     temp_conn.execute(text(delete_sql), params)
 
+                if current_table == "tool":
+                    # 공구의 XML(spec_xml)도 고친 제원에 맞춘다. 내려받는 공구 마스터 XML 이 이 값을 쓴다.
+                    from tool_inserter import backfill_spec_xml
+                    _written, problems = backfill_spec_xml(temp_conn)
+                    st.session_state[TOOL_XML_PROBLEMS_KEY] = [f"{tool}: {why}" for tool, why in problems]
+
             st.success("데이터베이스에 변경사항이 성공적으로 반영되었습니다!")
             if f"editor_{current_table}" in st.session_state:
                 del st.session_state[f"editor_{current_table}"]
@@ -103,6 +113,11 @@ def render_db_explorer(engine):
     st.markdown("아래 **데이터베이스 관계도(ERD)**에서 테이블을 선택하면 실시간 데이터를 조회할 수 있습니다. "
                  "정렬·검색·CSV 내보내기는 표의 컬럼 메뉴와 우측 상단 아이콘에서 바로 처리하고, 값을 고칠 때만 "
                  "**편집 모드**를 켜서 저장하면 Root 인증을 거쳐 실제 데이터베이스에 반영됩니다.")
+
+    problems = st.session_state.pop(TOOL_XML_PROBLEMS_KEY, None)
+    if problems:
+        st.warning("저장은 했지만 ISO 14649 XML 로 적을 수 없는 공구가 있습니다. 값을 고쳐 주세요.\n\n"
+                   + "\n".join(f"- {problem}" for problem in problems), icon=":material/warning:")
 
     inspector = inspect(engine)
     all_db_tables = inspector.get_table_names()

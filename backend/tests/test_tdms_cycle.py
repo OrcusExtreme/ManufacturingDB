@@ -247,11 +247,16 @@ def test_program_end_reached(end_block, gap, expected, basis):
 # ---------------------------------------------------------------------------
 
 @pytest.fixture
-def Session():
+def Session(tmp_path, monkeypatch):
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from sqlalchemy.pool import StaticPool
+    import vault_manager
     from DB.database import Base
+
+    # 요약을 적을 때 Job 폴더의 NC 를 찾는다. 이 PC 에 같은 이름의 실제 Job 폴더가 있어도 읽지 않게 한다
+    monkeypatch.setattr(vault_manager, "RAW_DATA_ROOT", str(tmp_path / "machining_raw_data"))
+    monkeypatch.setattr(vault_manager, "VAULT_ROOT", str(tmp_path / "vault"))
 
     eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     for table in Base.metadata.sorted_tables:

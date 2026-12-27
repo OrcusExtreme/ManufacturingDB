@@ -444,6 +444,24 @@ def same_program(a, b) -> Optional[bool]:
     return ka == kb
 
 
+def _program_mismatch(cut, *others) -> bool:
+    """TDMS 에서 깎은 프로그램(cut)이 NC · 공정계획의 프로그램과 다른지."""
+    return any(same_program(name, cut) is False for name in others)
+
+
+def window_with_plan(window, plan_program, nc_sha256):
+    """이미 판별해 둔 가공 구간(job.machining_window)에 공정계획의 값을 더한 새 dict.
+
+    TDMS 를 처리한 뒤에 계획이 도착해도, 계획이 먼저 온 경우와 같은 내용이 되게 한다. nc_sha256 은 그 구간을 판별할 때
+    NC 를 썼는데 어느 NC 인지 적혀 있지 않을 때(V3.3.5 까지 변환한 Job)만 채운다.
+    """
+    window = {**window, "plan_program": plan_program}
+    if window.get("nc_reference") and nc_sha256 and not window.get("nc_sha256"):
+        window["nc_sha256"] = nc_sha256
+    window["program_mismatch"] = _program_mismatch(window.get("program_name"), window.get("nc_program"), plan_program)
+    return window
+
+
 # 가공 프로그램을 고르는 데 필요한 CNC 채널 (machining_program: 프로그램명 + 시각 + 절삭 판정)
 PROGRAM_CHECK_COLUMNS = (*CNC_TIME_CANDIDATES, *PROGNAME_CANDIDATES, *GMODAL_CANDIDATES,
                          *FEED_CANDIDATES, *RPM_CANDIDATES)
@@ -544,11 +562,18 @@ class MachiningWindow:
     # 가공 요약을 계산할 때(tdms_visualizer._apply_window_to_job) 채운다. 위치 채널이 없으면 None.
     position_jumps: Optional[int] = None
     position_jump_mm: Optional[float] = None
+    # 공정계획(STEP-NC XML)에 연결된 Job 에만 있다: 계획의 프로그램 이름
+    plan_program: Optional[str] = None
+    # 판별에 쓴 NC 의 SHA-256. 그 뒤에 이 Job 의 기준 NC 가 바뀌었는지 가린다 (tdms_visualizer._needs_processing).
+    # NC 없이 판별했거나 V3.3.5 까지 변환한 Job 의 JSON 에는 없다.
+    nc_sha256: Optional[str] = None
+    # NC 를 고를 때 찾은 프로그램 이름 (기록 전체에서 가장 오래 깎은 것). 고른 실행 사이클의 program_name 과 다를 때만 있다
+    nc_looked_for: Optional[str] = None
 
     @property
     def program_mismatch(self) -> bool:
-        """NC 파일의 프로그램과 TDMS 에서 깎은 프로그램이 다른지 (둘 다 알 때만)."""
-        return same_program(self.nc_program, self.program_name) is False
+        """NC 파일이나 공정계획의 프로그램이 TDMS 에서 깎은 프로그램과 다른지 (둘 다 알 때만)."""
+        return _program_mismatch(self.program_name, self.nc_program, self.plan_program)
 
     @property
     def rows(self) -> int:
@@ -617,6 +642,9 @@ class MachiningWindow:
         d["local_cycle_end"] = iso(self.local_cycle_end)
         d["local_first_cut"] = iso(self.local_first_cut)
         d["program_mismatch"] = self.program_mismatch
+        for key in ("plan_program", "nc_sha256", "nc_looked_for"):
+            if d[key] is None:
+                del d[key]
         return d
 
 
@@ -1433,7 +1461,7 @@ def summarize_window(window: MachiningWindow, result: Optional[AlignedResult] = 
 # ---------------------------------------------------------------------------
 def read_xml_times(path: str) -> Tuple[Optional[datetime], Optional[datetime], Optional[str]]:
     """WorkModel XML 에서 StartTime / FinishTime / ProgramName 을 읽는다."""
-    import xml.etree.ElementTree as ET
+    from xml_safe import read_machine_xml
 
     def _strip_ns(tag: str) -> str:
         return tag.split("}")[-1]
@@ -1448,7 +1476,7 @@ def read_xml_times(path: str) -> Tuple[Optional[datetime], Optional[datetime], O
 
     start = end = prog = None
     try:
-        root = ET.parse(path).getroot()
+        root = read_machine_xml(path)
     except Exception:
         return None, None, None
     for child in root:

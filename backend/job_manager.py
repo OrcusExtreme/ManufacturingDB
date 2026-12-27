@@ -1,4 +1,26 @@
+import hashlib
+import os
+import re
+
+from sqlalchemy.exc import IntegrityError, OperationalError
+
+import job_layout
 from DB.models import EnvMemo, Job, Part, Workplan
+
+# 공정계획 XML 로 만든 Workplan 의 표시 (workplan.plan_source). NC 로 만든 Workplan 은 'NC' 다.
+PLAN_SOURCE_STEPNC = "STEPNC_XML"
+
+# 이보다 큰 NC 는 원본을 DB 에 넣지 않는다 (경로 · 해시만 적고, 파일은 원본 폴더와 보관소에 있다)
+NC_BLOB_LIMIT = 15 * 1024 * 1024
+
+
+def is_protected_plan(workplan):
+    """공정계획 XML 로 만든 Workplan 인지. 나중에 온 NC · TDMS · 장비 XML 이 고치거나 지우면 안 되는 계획이다.
+
+    이 판정은 여기 한 곳에만 있다. nc_hash 가 'XML:' 로 시작하는지 같은 다른 방법으로 가리지 않는다.
+    """
+    return workplan is not None and workplan.plan_source == PLAN_SOURCE_STEPNC
+
 
 def ensure_env_memo(db, job_id):
     """Job 과 1:1 인 env_memo 행이 반드시 있게 한다 (없으면 빈 행을 만든다).
@@ -36,41 +58,53 @@ def _same_part_scope(source_folder, folder_parts):
             and have[-2].lower() == folder_parts[-2].lower())
 
 
+# V3.3.5 까지의 업로드 화면이 job_id 를 받으려고 잠시 적어 둔 폴더 이름. 디스크에는 없는 폴더다.
+_WAITING_FOLDER_RE = re.compile(r"NEW_\d{14}")
+
+
+def find_folder_job(db, folder_id):
+    """수집 폴더 '프로젝트/부품/번호' 의 Job. 없으면 None.
+
+    폴더 번호는 job_id 가 아니다. 사람이 정하거나 예전 DB 에서 온 번호라, 같은 부품이라도 job_id 2 가 폴더 '10' 의
+    Job 일 수 있다. 예전에는 폴더 '2' 의 Job 이 없으면 job_id 2 를 가져왔고, 그래서 두 폴더가 한 Job 으로 합쳐졌다
+    (빈 DB 로 복원할 때 수집기가 폴더를 이름순 1 · 10 · 2 로 읽는다). 그래서 이름이 같은 Job 만 인정한다.
+
+    번호로 찾는 것은 폴더 이름이 아직 임시인 Job 뿐이다. V3.3.5 까지의 업로드 화면이 job_id 를 폴더 번호로 쓰기로
+    하고 만든 것이라, 업데이트할 때 수집을 기다리던 Job 이 있으면 여기서 제 폴더를 찾는다. flush 까지만 한다.
+    """
+    folder_id = str(folder_id).replace("\\", "/").strip("/")
+    job = db.query(Job).filter(Job.source_folder == folder_id).first()
+    if job is not None:
+        return job
+    parts = folder_id.split("/")
+    if len(parts) < 3 or not parts[-1].isdecimal():
+        return None
+    job = db.query(Job).filter(Job.job_id == int(parts[-1])).first()
+    if job is None or str(job.job_id) != parts[-1] or not _same_part_scope(job.source_folder, parts):
+        return None             # 폴더 '02' 는 2 번이 아니다
+    prefix, name = job.source_folder.rsplit("/", 1)
+    if not _WAITING_FOLDER_RE.fullmatch(name):
+        return None
+    job.source_folder = f"{prefix}/{job.job_id}"
+    db.flush()
+    return job
+
+
 def get_or_create_job(db, job_identifier):
     """
-    주어진 job_identifier(job_id 숫자 또는 'Project/Part/job_id' 경로)로 Job을 조회하고, 
-    없으면 더미 Part/Workplan을 이용해 새 Job을 생성하여 반환합니다.
-    새 Job 생성 시 DB auto-increment PK(job_id)를 취득하여 
-    source_folder를 '{Project}/{Part}/{job_id}' 형식으로 일치화합니다.
+    주어진 job_identifier(job_id 숫자 또는 'Project/Part/폴더' 경로)의 Job 을 돌려주고, 없으면 더미 Part/Workplan 으로
+    새로 만든다. 폴더 경로를 받으면 그 경로가 그대로 source_folder 가 된다 (find_folder_job 참고).
     """
-    # 1. 숫자 PK로 직접 전달된 경우
+    # 숫자 PK로 직접 전달된 경우
     if isinstance(job_identifier, int) or (isinstance(job_identifier, str) and job_identifier.isdigit()):
         job = db.query(Job).filter(Job.job_id == int(job_identifier)).first()
         if job:
             return job
-            
-    # 2. source_folder 경로로 조회
+
     normalized_id = str(job_identifier).replace('\\', '/').strip('/')
-    job = db.query(Job).filter(Job.source_folder == normalized_id).first()
+    job = find_folder_job(db, normalized_id)
     if job:
         return job
-        
-    # 3. 'Project/Part/number' 형식에서 마지막이 숫자인 경우 PK로 2차 조회
-    #
-    # 폴더 번호는 부품마다 1부터 다시 매겨지므로 PK 만 보고 집으면 안 된다. 예전에는
-    # 프로젝트·부품을 무시하고 job_id == 그 숫자로 찾아서, 초기화 뒤 ProjX/PartB/1 이
-    # ProjX/PartA/1 의 Job 을 집어 source_folder 를 덮어써 **서로 다른 부품이 한 Job 으로
-    # 병합**됐다. 찾은 Job 이 같은 프로젝트·부품일 때만 인정한다.
-    folder_parts = normalized_id.split('/')
-    if len(folder_parts) >= 3 and folder_parts[-1].isdigit():
-        target_pk = int(folder_parts[-1])
-        job = db.query(Job).filter(Job.job_id == target_pk).first()
-        if job and _same_part_scope(job.source_folder, folder_parts):
-            canonical_sf = f"{folder_parts[-3]}/{folder_parts[-2]}/{job.job_id}"
-            if job.source_folder != canonical_sf:
-                job.source_folder = canonical_sf
-                db.flush()
-            return job
 
     # 이미 등록된 부품이면 그때 쓴 표기로 맞춘다. 그러지 않으면 대소문자만 다른 업로드가
     # source_folder·Vault 폴더를 새 표기로 만들어 같은 부품이 두 갈래로 쌓인다.
@@ -79,7 +113,7 @@ def get_or_create_job(db, job_identifier):
 
     print(f"    - [Job Manager] Job({job_identifier})이 존재하지 않아 새로 생성합니다.")
     
-    # 4. 프로젝트 명과 Part 명 파싱
+    # 프로젝트 명과 Part 명 파싱
     parsed_rp = "UnknownProject"
     parsed_cpn = "UnknownPart"
     
@@ -97,20 +131,74 @@ def get_or_create_job(db, job_identifier):
                 parsed_cpn = sub_parts[1]
         else:
             parsed_rp = folder_parts[0]
-        
-    # 5. 더미 Part 조회 및 생성 (이름으로 찾고, 키는 DB가 부여한 번호를 사용)
-    dummy_part_name = parsed_cpn if parsed_cpn else "UNKNOWN_PART"
+
+    # source_folder 는 반드시 '실제 디스크 폴더'와 같아야 한다.
+    #
+    # 예전에는 여기서 {Project}/{Part}/{job_id} 로 다시 만들었는데, 폴더 이름이 DB가 부여한
+    # PK 와 다르면(예: 폴더는 7 인데 PK 는 9) 같은 폴더의 다음 파일이 이 Job 을 찾지 못해
+    # 파일마다 Job 을 새로 만들었다. 실측에서 폴더 하나가 Job 8개로 쪼개졌다.
+    # 폴더 경로를 받은 경우에는 그 값을 그대로 쓰고, 폴더를 모를 때만 PK 로 합성한다.
+    if len(folder_parts) >= 3:
+        return _create_job(db, parsed_rp, parsed_cpn, lambda job_id: normalized_id)
+    return _create_job(db, parsed_rp, parsed_cpn, lambda job_id: f"{parsed_rp}/{parsed_cpn}/{job_id}")
+
+
+def create_upload_job(db, project_code, part_name):
+    """업로드 화면의 '새 Job'. 만든 Job 을 돌려준다. 파일은 job.source_folder 에 넣는다.
+
+    폴더 번호는 job_id 와 같게 하되, 그 번호를 다른 Job 이 쓰고 있으면 비어 있는 다음 번호로 한다. 예전에는 늘 job_id 를
+    써서, 같은 번호의 폴더가 이미 있으면(복원했거나 손으로 만든 폴더) 새 파일이 다른 Job 의 폴더에 섞였다.
+    """
+    project_code, part_name = canonical_names(db, project_code, part_name)
+    prefix = f"{project_code}/{part_name}"
+    for tries_left in (4, 3, 2, 1, 0):
+        try:
+            return _create_job(db, project_code, part_name, lambda job_id: _free_folder(db, prefix, job_id))
+        except (IntegrityError, OperationalError):      # 다른 화면이 같은 번호를 먼저 저장했거나 서로 기다리다 풀렸다(deadlock)
+            db.rollback()               # 만들던 것을 모두 되돌리고 번호부터 다시 고른다
+            if not tries_left:
+                raise
+
+
+def _free_folder(db, prefix, number):
+    """number 부터 세어 처음으로 비어 있는 폴더 '프로젝트/부품/번호'."""
+    while _folder_in_use(db, f"{prefix}/{number}"):
+        number += 1
+    return f"{prefix}/{number}"
+
+
+def _folder_in_use(db, folder_id):
+    """그 폴더를 쓰는 Job 이 있거나, 원본 폴더나 보관소의 같은 자리에 파일이 있는지.
+
+    DB 에 없어도 파일이 있으면 쓰지 않는다. 수집기가 꺼진 사이 들어온 폴더일 수 있고, DB 를 초기화한 뒤라면 보관소에 남은
+    예전 Job 이다. 그 자리에 새 파일을 넣으면 보관본을 덮어쓰고, 나중에 복원할 때 두 Job 의 파일이 섞인다.
+    """
+    import vault_layout
+    from vault_manager import get_abs_raw_data_path
+
+    if db.query(Job.job_id).filter(Job.source_folder == folder_id).first():
+        return True
+    return any(not job_layout.is_ignored_file(os.path.join(folder, name))
+               for top in (get_abs_raw_data_path(folder_id), vault_layout.job_dir_abs(folder_id))
+               for folder, _dirs, names in os.walk(top) for name in names)
+
+
+def _create_job(db, project_code, part_name, folder_of):
+    """새 Job 을 만들고 커밋한다. folder_of 는 job_id 를 받아 그 Job 의 source_folder 를 정한다."""
+    # 더미 Part 조회 및 생성 (이름으로 찾고, 키는 DB가 부여한 번호를 사용)
+    dummy_part_name = part_name if part_name else "UNKNOWN_PART"
+    lock_part(db, part_name=dummy_part_name)    # 임시 Workplan 이 지금 다른 Job 의 것으로 바뀌는 중일 수 있다
     part = db.query(Part).filter(Part.part_name == dummy_part_name).first()
     if not part:
         part = Part(
             part_name=dummy_part_name,
-            project_code=parsed_rp,
+            project_code=project_code,
             material_code="Unknown"
         )
         db.add(part)
         db.flush()
 
-    # 6. 더미 Workplan 조회 및 생성 (부품 + 프로그램 + NC 해시 조합으로 식별)
+    # 더미 Workplan 조회 및 생성 (부품 + 프로그램 + NC 해시 조합으로 식별)
     workplan = db.query(Workplan).filter(
         Workplan.part_code == part.part_code,
         Workplan.program_code == "Unknown",
@@ -125,24 +213,14 @@ def get_or_create_job(db, job_identifier):
         db.add(workplan)
         db.flush()
 
-    # 7. Job 생성
+    # Job 생성
     new_job = Job(
         workplan_id=workplan.workplan_id,
         work_id="UNKNOWN_WORKID",
     )
     db.add(new_job)
     db.flush() # new_job.job_id 취득
-
-    # source_folder 는 반드시 '실제 디스크 폴더'와 같아야 한다.
-    #
-    # 예전에는 여기서 {Project}/{Part}/{job_id} 로 다시 만들었는데, 폴더 이름이 DB가 부여한
-    # PK 와 다르면(예: 폴더는 7 인데 PK 는 9) 같은 폴더의 다음 파일이 이 Job 을 찾지 못해
-    # 파일마다 Job 을 새로 만들었다. 실측에서 폴더 하나가 Job 8개로 쪼개졌다.
-    # 폴더 경로를 받은 경우에는 그 값을 그대로 쓰고, 폴더를 모를 때만 PK 로 합성한다.
-    if len(folder_parts) >= 3:
-        new_job.source_folder = normalized_id
-    else:
-        new_job.source_folder = f"{parsed_rp}/{parsed_cpn}/{new_job.job_id}"
+    new_job.source_folder = folder_of(new_job.job_id)
     db.flush()
 
     # Job 과 1:1 인 env_memo 를 같이 만든다 (아래 커밋에 함께 실린다).
@@ -153,13 +231,27 @@ def get_or_create_job(db, job_identifier):
     # flush() 는 INSERT 를 MySQL 로 보내 auto-increment 를 **확정**시키는데, InnoDB 는
     # 롤백해도 그 번호를 돌려주지 않는다. 예전에는 커밋을 호출자에게 맡겨 두어서,
     # flush 와 호출자의 commit 사이에서 조기 return 하거나 예외가 나는 모든 경로가
-    # 조용히 번호를 태웠다. 그래서 폴더는 1인데 job_id 는 2가 되는 일이 생겼고,
-    # 그 어긋남을 메우려고 위의 PK 조회 같은 위험한 보정이 붙었다.
+    # 조용히 번호를 태웠다. 그래서 폴더는 1인데 job_id 는 2가 되는 일이 생겼다.
     # Job 의 존재 자체는 다른 작업과 묶일 이유가 없으므로 여기서 확정한다.
     db.commit()
 
     print(f"    - [Job Manager] 신규 Job 등록 완료: PK {new_job.job_id} -> source_folder: {new_job.source_folder}")
     return new_job
+
+
+def lock_part(db, part_code=None, part_name=None):
+    """이 부품의 Workplan · 워킹스텝을 바꾸기 직전에 부른다. 같은 부품을 바꾸는 다른 프로세스가 끝날 때까지 기다린다.
+
+    수집기 · TDMS 변환 · 업로드 화면은 서로 다른 프로세스인데 같은 Workplan 을 읽고 고쳐 쓴다. 겹치면 워킹스텝이 두 벌씩
+    생기거나 예전 NC 의 것이 남았다. MySQL 은 트랜잭션에서 처음 읽은 순간의 모습을 끝까지 보여 주므로(REPEATABLE READ),
+    먼저 커밋하고 part 행부터 잠가야 그 뒤에 읽는 값이 최신이다. **그때까지의 변경은 커밋된다.** 다음 commit 이나 rollback
+    에서 풀린다. 부품이 아직 없으면 겹칠 것도 없어 잠그지 않는다 (SQLite 는 이 잠금을 무시한다).
+    """
+    if part_code is None and part_name:
+        part_code = db.query(Part.part_code).filter(Part.part_name == part_name).scalar()
+    db.commit()
+    if part_code is not None:
+        db.query(Part.part_code).filter(Part.part_code == part_code).with_for_update().first()
 
 
 def adopt_workplan_identity(db, job, program_code=None, nc_hash=None, nc_file_path=None):
@@ -176,14 +268,22 @@ def adopt_workplan_identity(db, job, program_code=None, nc_hash=None, nc_file_pa
     애초에 ISO 14649 기준으로 같은 NC 프로그램을 두 번 돌린 것은 'Workplan 1개 + Job 2개'다.
     그래서 충돌은 오류가 아니라 '합쳐야 한다'는 신호로 다룬다.
 
+    여러 Job 이 함께 쓰는 Workplan 에서 NC 내용(해시)이나 프로그램이 달라진 것은 이 Job 하나이므로 이 Job 만 옮긴다. 예전에는
+    함께 쓰던 Workplan 을 그 자리에서 바꿔, 나머지 Job 까지 이 Job 의 NC 와 워킹스텝을 갖게 됐다 (NC 를 기다리는 Job 은 부품마다
+    임시 Workplan 하나를 함께 쓰므로, 수집기가 꺼진 동안 두 Job 을 올리기만 해도 생긴다). 프로그램 이름의 표기만 달라진 것
+    ('O1234' -> 'O1234.nc')은 모든 Job 에 똑같이 해당하므로 함께 바꾼다.
+
     반환값: Job 이 최종적으로 참조하게 된 Workplan (없으면 None)
     """
     from DB.models import Job, Workingstep, WorkplanFileArchive
     from file_archive import get_or_create_workplan_archive
+    from tdms_alignment import same_program
 
     workplan = job.workplan if job is not None else None
     if workplan is None:
         return None
+    if is_protected_plan(workplan):
+        return workplan         # 공정계획의 신원은 바뀌지 않는다. NC 첨부는 attach_job_nc 가 한다
 
     target_program = program_code if program_code else workplan.program_code
     target_hash = nc_hash if nc_hash else workplan.nc_hash
@@ -201,6 +301,20 @@ def adopt_workplan_identity(db, job, program_code=None, nc_hash=None, nc_file_pa
         Workplan.nc_hash == target_hash,
         Workplan.workplan_id != workplan.workplan_id,
     ).first()
+
+    differs = target_hash != workplan.nc_hash or same_program(workplan.program_code, target_program) is False
+    if differs and is_shared(db, workplan.workplan_id, job):
+        if twin is None:
+            twin = Workplan(part_code=workplan.part_code, program_code=target_program, nc_hash=target_hash)
+            db.add(twin)
+        job.workplan = twin
+        db.flush()
+        if nc_file_path:
+            arc = get_or_create_workplan_archive(db, twin.workplan_id)
+            if not arc.nc_raw_path:
+                arc.nc_raw_path = nc_file_path
+        settle_left_workplan(db, workplan.workplan_id)
+        return twin
 
     if twin is None:
         workplan.program_code = target_program
@@ -247,6 +361,41 @@ def adopt_workplan_identity(db, job, program_code=None, nc_hash=None, nc_file_pa
     return twin
 
 
+def is_shared(db, workplan_id, job=None):
+    """그 Workplan 을 job 말고 다른 Job 도 쓰는지."""
+    others = db.query(Job.job_id).filter(Job.workplan_id == workplan_id)
+    if job is not None:
+        others = others.filter(Job.job_id != job.job_id)
+    return others.first() is not None
+
+
+def settle_left_workplan(db, workplan_id):
+    """방금 Job 하나가 떠난 Workplan 을 정리한다. 남은 Job 이 없으면 지우고, 있으면 그 Job 들의 것으로 맞춘다. flush 까지만 한다.
+
+    NC 원본 경로가 떠난 Job 의 파일이면 남은 Job 의 같은 NC 로 바꾼다. 떠난 Job 의 파일은 내용이 이미 달라졌을 수 있다 (NC 를
+    고쳐 다시 넣어서 갈라진 경우). 같은 NC 파일이 남아 있지 않으면 비워 둔다. 내용은 DB 에 있다.
+    워킹스텝의 형상은 그 Workplan 을 쓰는 Job 의 공구 지정으로 가르므로(tool_specs_for_workplan) 다시 맞춘다.
+    """
+    from DB.models import WorkplanFileArchive
+    from parsers.nc_parser import sync_workplan_nc_cutting_conditions
+    from vault_manager import get_rel_raw_data_path
+
+    if discard_orphan_workplan(db, workplan_id):
+        return
+    workplan = db.query(Workplan).filter(Workplan.workplan_id == workplan_id).first()
+    if workplan is None or is_protected_plan(workplan):
+        return
+    archive = db.query(WorkplanFileArchive).filter_by(workplan_id=workplan_id).first()
+    if archive is not None and archive.nc_raw_path:
+        jobs = db.query(Job).filter(Job.workplan_id == workplan_id).order_by(Job.job_id).all()
+        own = [get_rel_raw_data_path(path) for job in jobs for path in job_nc_files(job, in_vault=False)
+               if nc_content_hash(_read(path)) == workplan.nc_hash]
+        if archive.nc_raw_path not in own:
+            archive.nc_raw_path = own[0] if own else None
+    db.flush()
+    sync_workplan_nc_cutting_conditions(db, workplan_id, commit=False)
+
+
 def discard_orphan_workplan(db, workplan_id):
     """Job 이 다른 Workplan 으로 옮겨 가면서 아무도 참조하지 않게 된 임시 Workplan 을 지운다.
 
@@ -267,14 +416,250 @@ def discard_orphan_workplan(db, workplan_id):
         return False
 
     stale = db.query(Workplan).filter(Workplan.workplan_id == workplan_id).first()
-    if stale is None:
-        return False
+    if stale is None or is_protected_plan(stale):
+        return False            # 공정계획은 Job 이 하나도 없어도 정상이다 (가공 전에 넣어 둔 계획)
 
     print(f"    - [Job Manager] 참조가 사라진 임시 Workplan {workplan_id} "
           f"({stale.program_code} / {stale.nc_hash}) 을(를) 정리합니다.")
     db.delete(stale)   # Workingstep·NC 아카이브는 cascade 로 함께 정리된다
     db.flush()
     return True
+
+
+# ---------------------------------------------------------------------------
+# Job 의 기준 NC
+# ---------------------------------------------------------------------------
+# Job 폴더에는 NC 가 여럿일 수 있다 (프로브 매크로, 고치기 전 판, 잘못 올린 다른 프로그램). 그 가운데 이 Job 이 돌린 것으로 볼
+# 하나를 '기준 NC' 라고 한다. Workplan 의 신원 · 워킹스텝 · NC 원본과 TDMS 가공 구간 판별이 모두 기준 NC 하나로 정해진다.
+#
+#   규칙: TDMS 에 기록된 가공 프로그램과 이름이 같은 NC.  (rank_nc_files, job_program)
+#
+# NC 를 읽는 곳(NC 파서 · 장비 XML 파서 · TDMS 변환)은 모두 여기 함수를 쓴다. 서로 다른 파일을 고르면 두 곳이 번갈아
+# Workplan 을 바꾸거나 TDMS 를 끝없이 다시 변환한다.
+
+# 'O1110_old.nc' · 'backup_O1110.nc' · 'O1110(OLD).nc' 는 걸리고 'Mold.nc' · 'Holder.nc' 는 안 걸린다.
+_STALE_NC_NAME_RE = re.compile(r'(?<![a-z])(backup|old)(?![a-z])', re.IGNORECASE)
+
+
+def is_stale_nc(path):
+    """백업 · 이전 판으로 이름 지은 NC 인지. 판정은 파일 이름에서만, 단어 단위로 한다 (폴더 이름의 old 는 보지 않는다)."""
+    return bool(_STALE_NC_NAME_RE.search(os.path.basename(path)))
+
+
+def known_program(name):
+    """임시값('Unknown')이 아닌 프로그램 이름. 모르면 None."""
+    return name if name and str(name).strip().lower() != "unknown" else None
+
+
+def tdms_program(job):
+    """TDMS 에 기록된 이 Job 의 가공 프로그램. TDMS 를 아직 변환하지 않았거나 기록에 없으면 None."""
+    window = job.machining_window if job is not None else None
+    return known_program((window or {}).get("program_name"))
+
+
+def job_program(job):
+    """이 Job 이 돌린 프로그램 이름: TDMS 의 가공 프로그램 → Workplan 에 적힌 이름(장비 XML 이나 먼저 온 NC). 모르면 None."""
+    return tdms_program(job) or (known_program(job.workplan.program_code) if job.workplan is not None else None)
+
+
+def _nc_match(path, program):
+    """NC 파일이 그 프로그램인지. 0 첫머리의 이름(<O1110.NC>)이 같다 · 1 파일 이름에 들어 있다 · 2 아니다."""
+    from parsers.nc_parser import nc_program_name
+    from tdms_alignment import same_program
+
+    if not known_program(program):
+        return 2
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)         # 이름은 맨 앞에만 온다
+    except OSError:
+        head = b""                      # 아직 복사 중이다. 파일 이름으로만 본다
+    if same_program(nc_program_name(head), program):
+        return 0
+    word = re.escape(os.path.splitext(str(program).strip())[0])
+    return 1 if re.search(rf"(?<![0-9a-z]){word}(?![0-9a-z])", os.path.basename(path), re.IGNORECASE) else 2
+
+
+def rank_nc_files(paths, program=None):
+    """NC 파일들을 그 프로그램의 NC 로 볼 순서로 늘어놓는다. 맨 앞이 기준 NC 다. 어느 순서로 넘겨도 결과가 같다.
+
+    ① 첫머리의 프로그램 이름이 같은 것 ② 파일 이름에 그 프로그램이 든 것 ③ 나머지. 같은 급이면 백업이 아닌 것,
+    파일 이름이 프로그램 이름 그대로인 것, 이름이 짧은 것 순이다. 프로그램을 모르면 모두 ③ 이다.
+    """
+    from tdms_alignment import same_program
+
+    program = known_program(program)
+    def rank(path):
+        name = os.path.basename(path)
+        return (_nc_match(path, program), is_stale_nc(path), same_program(name, program) is not True, len(name), name.lower())
+    return sorted(paths, key=rank) if len(paths) > 1 else list(paths)
+
+
+def job_nc_files(job, program=None, in_vault=True):
+    """그 Job 폴더에 있는 NC 파일 경로들. 기준 NC 가 맨 앞이다 (rank_nc_files).
+
+    in_vault: 원본 폴더에 NC 가 없거나 그 프로그램의 NC 가 없으면 보관소의 Job 폴더를 본다. 원본에서 기준 NC 만 지워졌다고
+    남은 프로브 매크로로 바꾸지 않는다.
+    """
+    import vault_layout
+    from vault_manager import get_abs_raw_data_path
+
+    if job is None or not job.source_folder:
+        return []
+    def look(folder):
+        return rank_nc_files(job_layout.find_files(folder, job_layout.NC_DIR, (".nc",)), program)
+
+    found = look(get_abs_raw_data_path(job.source_folder))
+    if in_vault and (not found or _nc_match(found[0], program) == 2):
+        kept = look(vault_layout.job_dir_abs(job.source_folder))
+        if kept and (not found or _nc_match(kept[0], program) < 2):
+            return kept
+    return found
+
+
+def _read(path):
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def nc_content_hash(content):
+    """workplan.nc_hash 에 적는 값: NC 내용의 MD5 앞 8자리. 이름이 같고 내용이 다른 NC 를 가린다."""
+    return hashlib.md5(content).hexdigest()[:8]
+
+
+def link_job_nc(db, job, arrived=None):
+    """이 Job 의 기준 NC 로 Workplan 의 신원(프로그램 · 해시)과 NC 원본을 맞춘다. (기준 NC 경로, NC 가 바뀌었는지).
+
+    예전에는 해시를 처음 한 번만 채우고 뒤에 온 NC 의 내용을 비교하지 않았다. 그래서 이름이 같고 내용이 다른 NC 가 같은
+    Workplan 에 덮어써져, 그 Workplan 을 함께 쓰던 다른 Job 까지 이 NC 와 워킹스텝을 갖게 됐다. 지금은 내용이 다르면
+    adopt_workplan_identity 가 이 Job 만 갈라 놓는다 (혼자 쓰던 Workplan 이면 그 자리에서 고친다).
+
+    arrived 는 지금 들어온 NC 파일이다. 기준 NC 는 폴더 전체에서 고르므로 그 파일이 아닐 수 있다.
+    공정계획에 연결된 Job(attach_job_nc 가 한다)이나 NC 가 없는 Job 이면 (None, False). flush 까지만 한다.
+    """
+    from file_archive import get_or_create_workplan_archive
+    from integrity import sha256_bytes
+    from parsers.nc_parser import nc_program_name
+    from vault_manager import VAULT_ROOT, get_rel_raw_data_path, is_inside_vault
+
+    if job.workplan is None or is_protected_plan(job.workplan):
+        return None, False
+    files = job_nc_files(job, job_program(job)) or ([arrived] if arrived else [])
+    if not files:
+        return None, False
+    path, content = files[0], _read(files[0])
+    _mention_other_versions(files, content, job_program(job))
+    program = None
+    if not known_program(job.workplan.program_code):
+        # 프로그램을 아직 모르면 NC 첫머리의 이름(<O1110.NC>)을 임시로 쓴다. 최종 근거는 TDMS 의 CNC-ProgramName 이다
+        # (tdms_visualizer 가 맞춘다). 파일 이름은 장비가 붙인 이름이 50자를 넘을 수 있어 첫머리에 없을 때만 쓴다.
+        program = (nc_program_name(content) or os.path.splitext(os.path.basename(path))[0])[:50]
+    # 다른 경로 칸처럼 RAW_DATA_ROOT 기준 상대경로로 적는다. 보관소는 원본 폴더와 같은 자리에 같은 이름으로 둔다
+    rel = os.path.relpath(path, VAULT_ROOT).replace("\\", "/") if is_inside_vault(path) else get_rel_raw_data_path(path)
+    workplan = adopt_workplan_identity(db, job, program_code=program, nc_hash=nc_content_hash(content), nc_file_path=rel)
+
+    archive = get_or_create_workplan_archive(db, workplan.workplan_id)
+    sha256 = sha256_bytes(content)
+    changed = archive.nc_file_sha256 != sha256
+    if len(content) > NC_BLOB_LIMIT:
+        print("    - [알림] NC 파일이 15MB를 초과하여 DB 내부 저장을 생략합니다.")
+    archive.nc_raw_path = rel
+    archive.nc_file_content = content if len(content) <= NC_BLOB_LIMIT else None
+    archive.nc_file_sha256 = sha256
+    db.flush()
+    return path, changed
+
+
+def _mention_other_versions(files, content, program):
+    """기준 NC 와 프로그램 이름이 같은데 내용이 다른 NC 가 폴더에 더 있으면 알린다. 이름만으로는 어느 쪽을 돌렸는지 모른다."""
+    if len(files) < 2 or _nc_match(files[0], program) == 2:
+        return
+    others = [os.path.basename(p) for p in files[1:]
+              if _nc_match(p, program) == _nc_match(files[0], program) and not is_stale_nc(p) and _read(p) != content]
+    if others:
+        print(f"    - [확인 필요] 프로그램 이름이 같고 내용이 다른 NC 가 이 Job 폴더에 더 있습니다: {', '.join(others)}. "
+              f"{os.path.basename(files[0])} 를 기준으로 씁니다.")
+
+
+# ---------------------------------------------------------------------------
+# 공정계획(STEP-NC XML)과 Job
+# ---------------------------------------------------------------------------
+def attach_job_nc(db, job):
+    """공정계획에 연결된 Job 의 NC 를 그 계획의 아카이브에 붙인다. 붙였으면 True.
+
+    비어 있을 때만 붙인다. 한 계획을 여러 Job 이 함께 쓰므로, 뒤에 온 Job 의 NC 가 먼저 붙은 NC 를 바꾸면 안 된다
+    (각 Job 의 TDMS 정렬은 자기 폴더의 NC 를 쓴다 — tdms_visualizer.find_nc_source). flush 까지만 한다.
+    """
+    from file_archive import get_or_create_workplan_archive
+    from integrity import sha256_bytes
+    from vault_manager import get_rel_raw_data_path, rel_under_raw_data
+
+    if not is_protected_plan(job.workplan):
+        return False
+    path = next(iter(job_nc_files(job, job.workplan.program_code)), None)
+    if path is None or rel_under_raw_data(path) is None:
+        return False            # 원본 폴더에 없는 NC 는 경로를 적을 수 없다
+    content = _read(path)
+    sha256 = sha256_bytes(content)
+    archive = get_or_create_workplan_archive(db, job.workplan_id)
+    if archive.nc_file_content or archive.nc_raw_path:
+        if archive.nc_file_sha256 and archive.nc_file_sha256 != sha256:
+            print(f"    - [확인 필요] 공정계획 Workplan {job.workplan_id} 에 붙은 NC({archive.nc_raw_path})와 이 Job 의 "
+                  f"NC({os.path.basename(path)})가 다릅니다. 계획의 NC 는 그대로 두고, 이 Job 의 TDMS 는 자기 NC 로 맞춥니다.")
+        return False
+    archive.nc_raw_path = get_rel_raw_data_path(path)
+    archive.nc_file_sha256 = sha256
+    if len(content) <= NC_BLOB_LIMIT:
+        archive.nc_file_content = content
+    else:
+        print("    - [알림] NC 파일이 15MB를 초과하여 DB 내부 저장을 생략합니다.")
+    db.flush()
+    return True
+
+
+def bind_job_to_stepnc_plan(db, job, workplan):
+    """Job 을 공정계획에 연결한다. 연결을 바꿨으면 True, 이미 그 계획이면 아무것도 하지 않고 False.
+
+    Job 과 공정계획을 잇는 유일한 함수다. 근거는 그 Job 폴더 XML/ 에 있는 계획 파일이고, 그 파일을 읽은
+    stepnc_xml_parser.load_plan 만 부른다. 파일 없이 DB 에서만 이으면 보관소에서 복원했을 때 연결이 사라진다.
+
+    NC · TDMS · 장비 XML 이 먼저 처리된 Job 이어도, 계획이 먼저 온 경우와 같은 상태로 만든다: 떠난 Workplan 은
+    기존 규칙대로 정리하고, 폴더에 있는 NC 를 계획에 붙이고, 이미 판별한 가공 구간에 계획과의 비교를 더한다.
+    flush 까지만 하고 커밋은 부른 쪽이 한다.
+    """
+    if job.workplan_id == workplan.workplan_id:
+        return False
+    previous = job.workplan
+    previous_id = job.workplan_id
+    job.workplan_id = workplan.workplan_id
+    db.flush()
+    # 옛 Workplan 객체가 이 Job 을 자기 목록에 든 채로 지워지면 Job 까지 함께 지워진다 (jobs 관계가 delete-orphan)
+    db.expire(job, ["workplan"])
+    db.expire(workplan, ["jobs"])
+    if previous is not None:
+        db.expire(previous, ["jobs"])
+    settle_left_workplan(db, previous_id)
+    attach_job_nc(db, job)
+    if job.machining_window:
+        from tdms_alignment import window_with_plan
+        files = job_nc_files(job, workplan.program_code)
+        job.machining_window = window_with_plan(job.machining_window, workplan.program_code,
+                                                _file_sha256(files[0]) if files else None)
+    db.flush()
+    print(f"    - [Job Manager] Job {job.job_id} 을(를) 공정계획 Workplan {workplan.workplan_id} "
+          f"({workplan.program_code}) 에 연결했습니다.")
+    return True
+
+
+def _file_sha256(path):
+    from integrity import sha256_bytes
+    return sha256_bytes(_read(path))
+
+
+def count_stepnc_plans(db, part):
+    """부품의 공정계획 Workplan 수. 소재 크기를 바꿔도 다시 나누지 않는 계획이 몇 개인지 알릴 때 쓴다."""
+    return (db.query(Workplan).filter(Workplan.part_code == part.part_code,
+                                      Workplan.plan_source == PLAN_SOURCE_STEPNC).count())
 
 
 def canonical_names(db, project_code, part_name):
@@ -414,7 +799,8 @@ def set_part_stock(db, project_code, part_name, x, y, z, origin="corner"):
 def resync_part_workingsteps(db, part):
     """부품의 모든 Workplan 워킹스텝을 NC 로 다시 판단한다 (소재 크기를 바꾼 뒤). 다시 맞춘 Workplan 수.
 
-    NC 원본이 없는 Workplan 은 그대로 둔다. flush 까지만 하고 커밋은 부른 쪽이 한다.
+    NC 원본이 없는 Workplan 과 공정계획 XML 로 만든 Workplan(수는 count_stepnc_plans)은 그대로 둔다. flush 까지만
+    하고 커밋은 부른 쪽이 한다.
     """
     from DB.models import Workplan
     from parsers.nc_parser import sync_workplan_nc_cutting_conditions

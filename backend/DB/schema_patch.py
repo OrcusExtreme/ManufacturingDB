@@ -292,18 +292,16 @@ def _backfill_summary_source(conn, verbose):
 
 
 def _backfill_tool_xml(conn, verbose):
-    """spec_xml 이 빈 공구에 도메인과 ISO 14649 XML 을 채운다 (tool_inserter.backfill_spec_xml).
+    """공구의 ISO 14649 XML 을 지금 제원에 맞춘다 (tool_inserter.backfill_spec_xml).
 
-    다른 두 이관과 달리 컬럼을 붙인 때만이 아니라 빈 행이 남아 있는 한 매번 한다. lxml 이 없는 파이썬으로 먼저
-    켰거나 그 사이 이 칸을 모르는 코드가 공구 마스터를 바꿔 넣었어도, 다음 기동 때 저절로 채워진다.
+    다른 두 이관과 달리 컬럼을 붙인 때만이 아니라 켤 때마다 본다. 이 칸을 모르는 판으로 되돌려 공구 마스터를 바꿔
+    넣었거나, 'DB 테이블' 화면이나 SQL 로 제원만 고쳤어도 다음 기동 때 저절로 맞춰진다.
     """
-    if not conn.execute(text("SELECT COUNT(*) FROM tool WHERE spec_xml IS NULL")).scalar():
-        return
     # 여기서 불러온다. 공구 입력기 쪽에 문제가 있어도 컬럼 보정까지 막히면 안 된다.
     from tool_inserter import backfill_spec_xml
     filled, problems = backfill_spec_xml(conn)
     if verbose and filled:
-        print(f"[스키마 보정] 공구 {filled}개에 ISO 14649 XML 을 채웠습니다.")
+        print(f"[스키마 보정] 공구 {filled}개의 ISO 14649 XML 을 제원에 맞췄습니다.")
     if problems:
         print("[스키마 보정 경고] ISO 14649 XML 을 채우지 못한 공구가 있습니다 "
               "(공구 정보는 그대로이고, 다음에 켤 때 다시 시도합니다).")

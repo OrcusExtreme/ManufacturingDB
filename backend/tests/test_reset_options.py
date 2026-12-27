@@ -97,6 +97,17 @@ def test_watch_tool_files_only_at_root(tmp_path):
     assert os.path.exists(tmp_path / "Proj" / "공구 마스터.csv")     # 루트가 아닌 곳은 공구 마스터가 아니다
 
 
+def test_watch_tool_xml_is_removed_too(tmp_path):
+    """XML 만 남으면 수집기가 켜질 때 비운 공구 목록을 되살린다. 이름이 다른 예제 파일은 공구 마스터가 아니다."""
+    names = ["tool_catalog_milling_sample.xml", "공구 마스터.csv", "공구 마스터.xml"]
+    for name in names:
+        (tmp_path / name).write_text("x")
+    (tmp_path / "Proj").mkdir()
+    (tmp_path / "Proj" / "공구 마스터.xml").write_text("x")
+    assert core.remove_watch_tool_files(str(tmp_path)) == names[1:]
+    assert sorted(os.listdir(tmp_path)) == ["Proj", names[0]] and os.listdir(tmp_path / "Proj") == ["공구 마스터.xml"]
+
+
 def test_running_modules_detects_a_real_process():
     fake = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)",
                              os.path.join("frontend", "dashboard.py")])

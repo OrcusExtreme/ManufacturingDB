@@ -14,6 +14,7 @@ import json
 import os
 import time
 from contextlib import contextmanager
+from functools import lru_cache
 
 import pandas as pd
 
@@ -21,15 +22,17 @@ import job_layout
 from DB.database import SessionLocal
 from DB.models import Job, JobFileArchive, MachineLog, Workplan, WorkplanFileArchive
 from file_archive import archive_path, get_or_create_job_archive
+from integrity import sha256_bytes
+from job_manager import is_protected_plan, job_nc_files, job_program, known_program, lock_part
 import vault_layout
 from vault_manager import archive_file, get_abs_raw_data_path, get_rel_raw_data_path
 
 from tdms_alignment import (TARGET_DATAPOINTS, build_aligned_frames, cutting_mask,
                             describe_cycle, detect_machining_window, machining_program,
                             merge_for_parquet, open_tdms, parse_nc_blocks,
-                            parse_tdms_filename, read_cnc_frame, row_seconds, summarize_window,
+                            parse_tdms_filename, read_cnc_frame, row_seconds, same_program, summarize_window,
                             travel_steps)
-from parsers.nc_parser import nc_cutting_distance, nc_program_name
+from parsers.nc_parser import nc_cutting_distance, nc_program_name, sync_workplan_nc_cutting_conditions
 
 # Root processed_data directory (independent from machining_raw_data)
 from vault_manager import PROCESSED_ROOT, RAW_DATA_ROOT   # 경로 기준은 vault_manager 한 곳
@@ -100,60 +103,32 @@ def find_tdms_path(job):
     return vault_layout.find_job_tdms(job, tdms_raw)
 
 
-def _usable_program(code):
-    """임시값('Unknown')이 아닌 프로그램 코드. 없으면 None."""
-    return code if code and str(code).strip().lower() != "unknown" else None
-
-
 def find_nc_source(job, db=None, prefer_name=None):
     """Job 이 실행한 NC 원본을 (bytes, 파일 이름) 으로 찾는다. 못 찾으면 (None, None).
 
-    가공 구간 판별의 기준이 되므로 DB BLOB -> Vault -> raw_data 폴더 순으로 최대한 찾는다.
+    가공 구간 판별의 기준이 되므로 최대한 찾는다: 자기 폴더의 기준 NC (원본 폴더 -> 보관소, job_manager.job_nc_files),
+    없으면 Workplan 에 보관된 NC (DB 원본 -> 원본 경로). Workplan 은 여러 Job 이 함께 쓸 수 있어 자기 것이 먼저다.
     (업로드 순서에 따라 TDMS 가 NC 보다 먼저 들어올 수 있어, 못 찾으면 활동 기반 판별로 넘어간다.
      이후 NC 가 들어오면 재처리 대상이 된다.)
-    prefer_name: Job 폴더에 NC 가 여럿일 때 고를 프로그램 이름 (TDMS 의 가공 프로그램).
+    prefer_name: 이 프로그램의 NC 를 고른다 (TDMS 의 가공 프로그램). 모르면 지금까지 알려진 이름(job_program).
     """
     own_session = db is None
     db = db or SessionLocal()
     try:
-        workplan = db.query(Workplan).filter_by(workplan_id=job.workplan_id).first() if job.workplan_id else None
-        name = prefer_name or _usable_program(workplan.program_code if workplan else None)
+        for p in job_nc_files(job, prefer_name or job_program(job))[:1]:
+            with open(p, "rb") as f:
+                return f.read(), os.path.basename(p)
 
-        # 1) DB에 보관된 NC 원본 바이너리
         if job.workplan_id:
             arch = db.query(WorkplanFileArchive).filter_by(workplan_id=job.workplan_id).first()
             if arch is not None:
                 if arch.nc_file_content:
                     return bytes(arch.nc_file_content), (os.path.basename(arch.nc_raw_path)
                                                          if arch.nc_raw_path else None)
-                # 원본 폴더 -> 보관소 순으로 찾아 내려간다. 보관소는 원본 트리를 그대로
-                # 비추므로 Job 폴더의 NC 분류를 보면 된다 (원래 파일명 그대로).
-                for p in (get_abs_raw_data_path(arch.nc_raw_path) if arch.nc_raw_path else None,
-                          vault_layout.find_job_nc(job, arch.nc_raw_path)):
-                    if p and os.path.exists(p):
-                        with open(p, "rb") as f:
-                            return f.read(), os.path.basename(p)
-
-        # 2) Workplan 아카이브에 기록된 경로
-        wp_nc = archive_path(workplan, "nc_raw_path")
-        if wp_nc:
-            p = get_abs_raw_data_path(wp_nc)
-            if p and os.path.exists(p):
-                with open(p, "rb") as f:
-                    return f.read(), os.path.basename(p)
-
-        # 3) Job 원본 폴더 안의 .nc 파일 (NC/ 하위를 먼저 보고, 없으면 예전 구조인 Job 루트도 본다)
-        if job.source_folder:
-            job_dir = os.path.join(RAW_DATA_ROOT, *job.source_folder.split('/'))
-            cands = job_layout.find_files(job_dir, job_layout.NC_DIR, ('.nc',))
-            # 프로그램명과 같은 파일을 우선 사용 (프로브 매크로 등 부수 NC 배제)
-            if name:
-                base = os.path.splitext(name)[0].lower()
-                cands.sort(key=lambda p: (base not in os.path.basename(p).lower(), len(os.path.basename(p))))
-            if cands:
-                p = cands[0]
-                with open(p, "rb") as f:
-                    return f.read(), os.path.basename(p)
+                p = get_abs_raw_data_path(arch.nc_raw_path) if arch.nc_raw_path else None
+                if p and os.path.exists(p):
+                    with open(p, "rb") as f:
+                        return f.read(), os.path.basename(p)
     except Exception as e:
         print(f"  - [경고] NC 프로그램 탐색 중 오류: {e}")
     finally:
@@ -173,7 +148,7 @@ def find_nc_program(job, db=None, name=None):
         return None
     if not name:
         workplan = getattr(job, "workplan", None)
-        name = (_usable_program(getattr(workplan, "program_code", None))
+        name = (known_program(getattr(workplan, "program_code", None))
                 or nc_program_name(data) or file_name)
     return parse_nc_blocks(data, name=name)
 
@@ -234,7 +209,13 @@ def detect_job_window(job, cnc_frame, db=None):
         nc = parse_nc_blocks(nc_data, name=program or nc_program_name(nc_data) or nc_file)
     window = detect_machining_window(cnc_frame, nc, job.start_time, job.end_time)
     describe_cycle(cnc_frame, window)
+    _record_nc_lookup(window, program)
     return window, nc_data
+
+
+def _record_nc_lookup(window, program):
+    """NC 를 고를 때 찾은 프로그램 이름을 남긴다. _needs_processing 이 같은 이름으로 다시 골라 봐야 변환이 되풀이되지 않는다."""
+    window.nc_looked_for = program if program != window.program_name else None
 
 
 def fill_machine_stats(job, db=None, cnc_frame=None):
@@ -316,20 +297,30 @@ def fill_missing_machine_stats(db, tried):
 
 
 def _adopt_tdms_program(job, program, db):
-    """Workplan 의 프로그램 코드를 TDMS 의 가공 프로그램(CNC-ProgramName)으로 맞춘다.
+    """Workplan 의 프로그램 코드를 TDMS 의 가공 프로그램(CNC-ProgramName)으로 맞추고, 그 이름으로 기준 NC 를 다시 고른다.
 
     같은 부품에 같은 이름·같은 NC 해시의 Workplan 이 이미 있으면 그쪽으로 합친다
     (adopt_workplan_identity — 같은 NC 를 다시 돌린 것이므로 Workplan 하나에 Job 여럿이 맞다).
+    job.machining_window 를 채운 뒤에 부른다 (link_job_nc 가 거기서 가공 프로그램을 읽는다).
     """
     if not program or db is None or job.workplan is None:
         return
     program = str(program).strip()[:50]
     current = job.workplan.program_code
-    if current == program:
+    if is_protected_plan(job.workplan):
+        # 공정계획의 프로그램 이름은 바꾸지 않는다. 다른 프로그램이면 가공 구간의 program_mismatch 로 남는다
+        if same_program(current, program) is False:
+            print(f"  - [경고] 공정계획의 프로그램({current})과 TDMS 에서 가공한 프로그램({program})이 다릅니다. "
+                  "이 Job 에 맞는 공정계획인지 확인하세요.")
         return
-    from job_manager import adopt_workplan_identity
-    adopt_workplan_identity(db, job, program_code=program)
-    print(f"  - 가공 프로그램을 TDMS 기준으로 맞췄습니다: {current} -> {program}")
+    from job_manager import adopt_workplan_identity, link_job_nc
+    if current != program:
+        adopt_workplan_identity(db, job, program_code=program)
+        print(f"  - 가공 프로그램을 TDMS 기준으로 맞췄습니다: {current} -> {program}")
+    basis, changed = link_job_nc(db, job)
+    if changed:
+        print(f"  - 이 프로그램의 NC 로 워킹스텝을 맞춥니다: {os.path.basename(basis)}")
+        sync_workplan_nc_cutting_conditions(db, job.workplan_id, nc_file_path=basis, commit=False)
 
 
 def record_nc_program(window, nc_data):
@@ -406,6 +397,10 @@ def _apply_window_to_job(job, result, cnc_frame, db=None, nc_data=None, tdms_pat
                     setattr(m_log, key, value)
                 m_log.stats_source = "TDMS"
 
+    window.nc_sha256 = sha256_bytes(nc_data) if nc_data is not None else None
+    if is_protected_plan(job.workplan):
+        window.plan_program = job.workplan.program_code
+
     # 점프 횟수·합까지 채운 뒤에 적는다 (JSON 칸은 새 dict 를 넣어야 바뀐 것으로 친다)
     job.machining_window = {**window.to_dict(), "daq_sync": result.sync.to_dict()}
 
@@ -467,7 +462,7 @@ def process_tdms_file(job, db=None, target_points=TARGET_DATAPOINTS):
             nc = None
             if nc_data is not None:
                 workplan = getattr(job, "workplan", None)
-                nc_name = (program or _usable_program(getattr(workplan, "program_code", None))
+                nc_name = (program or known_program(getattr(workplan, "program_code", None))
                            or nc_program_name(nc_data) or nc_file)
                 nc = parse_nc_blocks(nc_data, name=nc_name)
                 print(f"  - NC 프로그램 참조: {nc.name or '(이름 없음)'} / 동작 블록 {nc.motion_blocks}개 "
@@ -477,6 +472,7 @@ def process_tdms_file(job, db=None, target_points=TARGET_DATAPOINTS):
 
             window = detect_machining_window(cnc_frame, nc, job.start_time, job.end_time)
             describe_cycle(cnc_frame, window)
+            _record_nc_lookup(window, program)
             record_nc_program(window, nc_data)
             result = build_aligned_frames(tdms, window, cnc_frame, target_points=target_points)
 
@@ -498,6 +494,9 @@ def process_tdms_file(job, db=None, target_points=TARGET_DATAPOINTS):
         merged = merge_for_parquet(result.cnc, result.daq)
         merged.to_parquet(parquet_path, engine='pyarrow')
 
+        if db is not None:
+            # 변환하는 1~2분 사이에 NC 가 도착해 Job 의 Workplan 이 바뀌었을 수 있다. 잠그고 지금 값을 다시 읽는다
+            lock_part(db, job.workplan.part_code if job.workplan is not None else None)
         _apply_window_to_job(job, result, cnc_frame, db=db, nc_data=nc_data, tdms_path=tdms_path)
 
         if not result.fft.empty:
@@ -526,10 +525,11 @@ def process_tdms_file(job, db=None, target_points=TARGET_DATAPOINTS):
 
 
 def _needs_processing(job):
-    """Parquet 가 없거나 유실됐거나, NC 없이 만들어졌는데 이제 NC 가 생긴 경우 재처리 대상.
+    """Parquet 가 없거나 유실됐거나, 판별에 쓴 NC 가 이 Job 의 기준 NC 가 아닌 경우 재처리 대상.
 
     TDMS 와 NC 는 어느 쪽이 먼저 도착해도 된다. TDMS 를 NC 없이 먼저 판별했다면(활동 기반 구간,
     절삭 이동거리는 TDMS 실측) NC 가 들어온 뒤 한 번 더 판별해 NC 블록 대조·NC 절삭 경로 길이로 바꾼다.
+    다른 NC(프로브 매크로, 공정계획에 붙은 다른 Job 의 NC, 고치기 전 판)로 판별했어도 마찬가지다.
     예전에는 'XML 이 도착해 프로그램 이름을 알게 되면 다시 판별' 하는 규칙도 있었다. 지금은 가공
     프로그램을 TDMS 의 CNC-ProgramName 에서 바로 읽으므로 XML 을 기다릴 일이 없다.
     """
@@ -544,10 +544,35 @@ def _needs_processing(job):
     if not window:
         return True
     # NC 를 참조해서 만든 결과라면 방식이 activity 여도 다시 돌리지 않는다 -> 재처리 루프 방지
-    if not window.get("nc_reference") and find_nc_program(job) is not None:
+    # (nc_sha256 만 있으면 동작 블록이 없는 NC 를 읽은 것이다. 다시 읽어도 같다)
+    if not window.get("nc_reference") and not window.get("nc_sha256") and find_nc_program(job) is not None:
         print(f"  - Job {job.job_id}: NC 프로그램이 확보되어 가공 구간을 다시 판별합니다.")
         return True
+    # 어느 NC 로 판별했는지 적혀 있으면 지금의 기준 NC 와 비교한다 (V3.3.5 까지 변환한 Job 에는 없다)
+    if window.get("nc_sha256") and _basis_changed(job, window):
+        print(f"  - Job {job.job_id}: 이 Job 의 NC 가 바뀌어 가공 구간을 다시 판별합니다.")
+        return True
     return False
+
+
+def _basis_changed(job, window):
+    """가공 구간을 판별한 NC 가 지금의 기준 NC 와 다른지. 변환할 때와 같은 이름으로 골라야 변환이 되풀이되지 않는다."""
+    def other(path):
+        return _sha256_of(path, os.path.getmtime(path), os.path.getsize(path)) != window["nc_sha256"]
+    try:
+        # 5초마다 모든 Job 에 묻는다. 새 NC 는 원본 폴더로만 들어오므로, 원본에 다른 NC 가 있을 때만 자세히 본다.
+        if not any(other(path) for path in job_nc_files(job, in_vault=False)):
+            return False
+        return other(job_nc_files(job, window.get("nc_looked_for") or job_program(job))[0])
+    except OSError:
+        return False        # NC 를 아직 복사하는 중이다. 다음 바퀴에 다시 본다
+
+
+@lru_cache(maxsize=4096)
+def _sha256_of(path, _modified, _size):
+    """NC 파일의 SHA-256. 5초마다 다시 묻는 값이라 파일이 바뀌기 전에는 다시 읽지 않는다."""
+    with open(path, "rb") as f:
+        return sha256_bytes(f.read())
 
 
 # 변환에 실패한 Job 을 5초마다 다시 시도하면 로그만 쌓이므로, 재시도 간격을 점점 늘린다.

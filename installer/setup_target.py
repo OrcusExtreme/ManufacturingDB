@@ -64,8 +64,11 @@ PASSWORD_CHARS = set(string.ascii_letters + string.digits + "!#$^&*()-_=+[]{};:,
 REQUIRED_MODULES = (
     "streamlit", "streamlit_option_menu", "pandas", "numpy", "scipy", "pyarrow", "nptdms",
     "plotly", "openpyxl", "watchdog", "psutil", "PIL", "sqlalchemy", "pymysql", "dotenv",
-    "cryptography", "tkinter", "fastapi", "uvicorn",
+    "cryptography", "tkinter", "fastapi", "uvicorn", "lxml.etree",
 )
+
+# ISO 14649 XML 규격 파일. docs 폴더에 있지만 문서가 아니라 실행 중에 읽는 파일이다 (없으면 공구 마스터를 못 바꾼다).
+XML_SCHEMA_FILES = ("docs/schemas/iso14649_tool_v1.xsd", "docs/schemas/iso14649_milling_plan_v1.xsd")
 
 MY_INI_TEMPLATE = """\
 # Written by the Manufacturing DB installer (installer/setup_target.py).
@@ -812,6 +815,7 @@ STALE_SUMMARY_SQL = """
 STALE_WORKINGSTEP_SQL = """
     SELECT COUNT(DISTINCT s.workplan_id) FROM workingstep s
     JOIN workplan_file_archive a ON a.workplan_id = s.workplan_id
+    JOIN workplan w ON w.workplan_id = s.workplan_id AND w.plan_source <> 'STEPNC_XML'
     WHERE (s.pass_count IS NULL OR (s.pass_count > 0 AND s.feature_no IS NULL))
       AND (a.nc_file_content IS NOT NULL OR a.nc_raw_path IS NOT NULL)
 """
@@ -826,6 +830,22 @@ EMPTY_CNC_SUMMARY_SQL = """
       AND m.max_spindle_load IS NULL AND m.max_spindle_rpm IS NULL
       AND m.avg_spindle_rpm IS NULL AND m.max_feed_rate IS NULL
 """
+
+
+def check_xml_schemas(app_dir):
+    """ISO 14649 규격 파일마다 실제로 불러와 보고, 쓸 수 없는 파일의 문제를 돌려준다."""
+    problems = []
+    for rel in XML_SCHEMA_FILES:
+        path = os.path.join(app_dir, *rel.split("/"))
+        if not os.path.exists(path):
+            problems.append(f"ISO 14649 XML 규격 파일이 없습니다: {rel}")
+            continue
+        try:
+            from lxml import etree
+            etree.XMLSchema(etree.parse(path))
+        except Exception as e:      # noqa: BLE001 — lxml 이 없거나 파일이 깨졌거나 이름과 함께 보고한다
+            problems.append(f"ISO 14649 XML 규격 파일({rel})을 쓸 수 없습니다: {e}")
+    return problems
 
 
 def cmd_schema(app_dir):
@@ -866,6 +886,8 @@ def cmd_schema(app_dir):
     seed = os.path.join(app_dir, SEED_TOOL_MASTER_REL)
     if tools:
         print(f"  · 공구 {tools}개가 이미 있습니다. 그대로 둡니다.")
+        import tool_inserter
+        tool_inserter.ensure_vault_tool_master_xml()        # V3.3.5 이하의 보관소에는 CSV 만 있다
     elif not os.path.exists(seed):
         print(f"  · [주의] 기본 공구 목록 파일이 없어 공구 목록을 비워 둡니다: {seed}")
     else:
@@ -899,6 +921,7 @@ def cmd_verify(app_dir):
     import DB.database as dbmod
     from DB import models  # noqa: F401
     from DB.database import Base
+    tools = 0
     try:
         with dbmod.engine.connect() as conn:
             version = conn.execute(text("SELECT VERSION()")).scalar()
@@ -948,10 +971,24 @@ def cmd_verify(app_dir):
                          f"(가공 요약의 다른 값은 그대로).")
     except Exception as e:          # noqa: BLE001
         notes.append(f"(CNC 요약이 빈 Job 수를 세지 못했습니다: {e})")
+    try:
+        with dbmod.engine.connect() as conn:
+            no_xml = conn.execute(text("SELECT COUNT(*) FROM tool WHERE spec_xml IS NULL")).scalar() or 0
+        if no_xml:
+            notes.append(f"[주의] ISO 14649 XML 이 빈 공구가 {no_xml}개 있습니다. 서비스를 시작할 때 다시 채우고, "
+                         f"채우지 못하면 이유를 서비스 창에 적습니다.")
+    except Exception as e:          # noqa: BLE001
+        notes.append(f"(XML 이 빈 공구 수를 세지 못했습니다: {e})")
 
+    problems += check_xml_schemas(app_dir)
+
+    import vault_layout
     import vault_manager
     ok, message = vault_manager.ensure_vault_root()
     (notes if ok else problems).append(message)
+    master = vault_layout.TOOL_MASTER_XML_FILENAME
+    if ok and tools and not os.path.exists(vault_manager.get_vault_path(master)):
+        notes.append(f"[주의] 보관소에 공구 마스터 정본({master})이 없습니다. 서비스를 시작할 때 다시 만듭니다.")
 
     if not os.path.exists(os.path.join(app_dir, ".streamlit", "config.toml")):
         problems.append("대시보드 설정 파일(.streamlit/config.toml)이 없습니다.")

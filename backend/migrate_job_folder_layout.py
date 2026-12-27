@@ -45,8 +45,8 @@ def _job_dirs():
                 continue
             for job in sorted(os.listdir(part_dir)):
                 job_dir = os.path.join(part_dir, job)
-                # CAD_Files 는 Job 이 아니라 Part 레벨 폴더다
-                if os.path.isdir(job_dir) and job != job_layout.CAD_DIR:
+                # CAD_Files · STEPNC_Plans 는 Job 이 아니라 Part 레벨 폴더다
+                if os.path.isdir(job_dir) and job != job_layout.CAD_DIR and not job_layout.is_stepnc_dir(job):
                     yield job_dir
 
 

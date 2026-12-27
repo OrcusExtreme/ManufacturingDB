@@ -52,7 +52,7 @@ def render_home_view(on_navigate, show_erd_dialog_fn):
     with r1_c3:
         with st.container(border=True):
             st.markdown("##### :material/build: 공구 마스터")
-            st.caption("공구 18종 카탈로그, 엑셀 일괄 등록 및 형상 관리")
+            st.caption("ISO 14649 공구 조회·추가, XML·CSV·XLSX 일괄 교체")
             if st.button("바로가기 →", key="qa_tool_master", width="stretch"):
                 on_navigate("공구 마스터")
 

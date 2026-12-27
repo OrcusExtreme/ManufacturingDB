@@ -38,6 +38,9 @@ SNAPSHOT_COLUMNS = tuple(c for c in TOOL_COLUMNS if c not in ("stock_count", "me
 #   tool_code     매거진 포트 번호라 공구를 다른 포트로 옮기거나 재고로 빼면 바뀐다 (동률일 때만 본다)
 #   gauge_length  홀더에 다시 물리면 바뀐다
 MATCH_COLUMNS = tuple(c for c in SNAPSHOT_COLUMNS if c not in ("tool_code", "gauge_length"))
+# 공정계획(STEP-NC XML)에 적힌 공구와 실제로 쓴 공구를 비교하는 칸과 화면에 쓸 이름
+PLAN_COLUMNS = {"iso14649_class": "분류", "cutter_diameter": "직경", "number_of_teeth": "날 수",
+                "corner_radius": "코너 R"}
 
 
 # ---------------------------------------------------------------------------
@@ -138,9 +141,9 @@ def tools_called_in_nc(nc_input, tools=None, stock=None):
 
 def tools_called_in_xml(xml_bytes):
     """XML(WorkModel)의 <ToolNumbers> 를 호출 순서대로. NC 가 없을 때만 쓴다 (스텝 수는 모른다)."""
-    import xml.etree.ElementTree as ET
+    from xml_safe import read_machine_xml
 
-    root = ET.fromstring(xml_bytes)
+    root = read_machine_xml(xml_bytes)
     if root.tag != "WorkModel":
         return {}
     called = {}
@@ -213,13 +216,19 @@ def load_assignments(conn, job_id):
     } for r in rows}
 
 
+def _has_column(conn, table, column):
+    """그 컬럼이 있는지. 스키마 보정(schema_patch)이 붙이지 못한 DB 에서도 지정과 재연결은 되어야 한다."""
+    return column in {c["name"] for c in inspect(conn).get_columns(table)}
+
+
 # ---------------------------------------------------------------------------
 # 쓰기
 # ---------------------------------------------------------------------------
 def save_assignments(conn, job_id, picks, assigned_by=None, now=None):
     """사람이 고른 공구를 기록한다. picks: {T번호: tool_id 또는 None(공구 마스터에 없는 공구)}.
 
-    지정할 때의 제원을 스냅샷으로 함께 남긴다. 트랜잭션은 호출한 쪽이 쥔다 (engine.begin()).
+    지정할 때의 제원을 스냅샷으로 함께 남긴다. tool_snapshot 은 21개 열에서 뽑은 JSON 이고, tool_spec_xml 은 인서트 ·
+    홀더까지 든 ISO 14649 XML 이다. 트랜잭션은 호출한 쪽이 쥔다 (engine.begin()).
     기록한 T번호 목록을 돌려준다.
     """
     if not picks:
@@ -227,8 +236,10 @@ def save_assignments(conn, job_id, picks, assigned_by=None, now=None):
     now = now or datetime.now()
     wanted = sorted({int(tid) for tid in picks.values() if tid is not None})
     tools = {}
+    with_xml = _has_column(conn, "tool", "spec_xml") and _has_column(conn, TABLE, "tool_spec_xml")
     if wanted:
-        query = text(f"SELECT tool_id, {', '.join(SNAPSHOT_COLUMNS)} FROM tool WHERE tool_id IN :ids"
+        columns = (*SNAPSHOT_COLUMNS, "spec_xml") if with_xml else SNAPSHOT_COLUMNS
+        query = text(f"SELECT tool_id, {', '.join(columns)} FROM tool WHERE tool_id IN :ids"
                      ).bindparams(bindparam("ids", expanding=True))
         tools = {int(r["tool_id"]): dict(r) for r in conn.execute(query, {"ids": wanted}).mappings()}
 
@@ -249,17 +260,39 @@ def save_assignments(conn, job_id, picks, assigned_by=None, now=None):
         ), {**params, "tid": tool_id, "src": SOURCE_MANUAL,
             "snap": json.dumps(snapshot, ensure_ascii=False) if snapshot is not None else None,
             "by": assigned_by, "at": now})
+        if with_xml and tool_id is not None:
+            conn.execute(text(f"UPDATE {TABLE} SET tool_spec_xml = :xml WHERE job_id = :jid AND tool_number = :n"),
+                         {**params, "xml": tools[tool_id]["spec_xml"]})
         written.append(int(number))
     return written
 
 
-def relink_job_tool_assignments(conn):
+def _same_identity(conn, spec_xml, candidates):
+    """candidates [(tool_id, T번호), ...] 중 spec_xml 과 같은 공구 (tool_xml.identity_hash: 재고 · 메모 · T번호는 뺀다)."""
+    from tool_xml import identity_hash
+
+    def hash_of(xml):
+        try:
+            return identity_hash(xml) if xml else None
+        except (SyntaxError, ValueError):       # 읽을 수 없는 XML 때문에 공구 마스터 교체가 막히면 안 된다
+            return None
+
+    wanted = hash_of(spec_xml)
+    query = text("SELECT spec_xml FROM tool WHERE tool_id = :tid")
+    return [c for c in candidates
+            if wanted is not None and hash_of(conn.execute(query, {"tid": c[0]}).scalar()) == wanted]
+
+
+def relink_job_tool_assignments(conn, only_unlinked=False):
     """공구 마스터를 교체한 뒤 지정의 tool_id 를 스냅샷 제원으로 다시 잇는다. (연결, 미연결) 수.
+    only_unlinked 면 지금 이어지지 않은 지정만 본다 (공구를 하나 더했을 때. 이미 이은 지정은 그대로 둔다).
 
     교체(tool_inserter.replace_tool_master)는 공구를 모두 지우고 새로 넣으므로 tool_id 가 전부 바뀐다.
     지정마다 스냅샷 제원(MATCH_COLUMNS)이 같은 공구를 찾아
       - 정확히 한 행이면 그 행에 잇는다.
-      - 여러 행이면(제원이 똑같은 공구가 둘 이상) T번호까지 같은 한 행일 때만 잇는다.
+      - 여러 행이면(제원이 똑같은 공구가 둘 이상) 지정할 때의 XML 과 같은 공구로 좁힌다 (바디가 같아도 인서트나
+        홀더가 다르면 다른 공구다). 같은 것이 없거나 XML 이 없는 예전 지정이면 좁히지 않는다.
+      - 그래도 여러 행이면 T번호까지 같은 한 행일 때만 잇는다.
       - 없으면 tool_id 를 비워 둔다. 스냅샷이 '그때 쓴 공구' 의 근거로 남는다.
     스냅샷이 없는 행('공구 마스터에 없음' 으로 확인한 지정)은 건드리지 않는다.
     """
@@ -267,19 +300,24 @@ def relink_job_tool_assignments(conn):
         return 0, 0
     # FK(ON DELETE SET NULL)가 이미 비웠겠지만, 외래키가 없는 DB 에서도 옛 번호가 엉뚱한 새 공구를
     # 가리키지 않도록 스냅샷이 있는 행은 모두 비우고 다시 찾는다 (relink_workingsteps 와 같은 방식).
-    conn.execute(text(f"UPDATE {TABLE} SET tool_id = NULL WHERE tool_snapshot IS NOT NULL"))
+    if not only_unlinked:
+        conn.execute(text(f"UPDATE {TABLE} SET tool_id = NULL WHERE tool_snapshot IS NOT NULL"))
 
     by_key = {}
     for tool_id, row in load_tools(conn).items():
         by_key.setdefault(_match_key(row), []).append((tool_id, spec_text(row.get("tool_code"))))
 
     linked = unlinked = 0
+    xml_column = "tool_spec_xml" if _has_column(conn, TABLE, "tool_spec_xml") else "NULL"
     rows = conn.execute(text(
-        f"SELECT job_id, tool_number, tool_snapshot FROM {TABLE} WHERE tool_snapshot IS NOT NULL"
+        f"SELECT job_id, tool_number, tool_snapshot, {xml_column} FROM {TABLE} "
+        "WHERE tool_snapshot IS NOT NULL AND tool_id IS NULL"
     )).all()
-    for job_id, number, raw in rows:
+    for job_id, number, raw, spec_xml in rows:
         snapshot = _as_dict(raw) or {}
         candidates = by_key.get(_match_key(snapshot), [])
+        if len(candidates) > 1 and spec_xml:
+            candidates = _same_identity(conn, spec_xml, candidates) or candidates
         if len(candidates) > 1:
             candidates = [c for c in candidates if c[1] == snapshot.get("tool_code", "")]
         if len(candidates) == 1:
@@ -294,17 +332,65 @@ def relink_job_tool_assignments(conn):
 # ---------------------------------------------------------------------------
 # Job 의 T번호별 공구 (화면 · API)
 # ---------------------------------------------------------------------------
+def planned_tools(conn, job_id):
+    """Job 이 따른 공정계획(STEP-NC XML)에 적힌 공구. {T번호: [계획 공구의 칸, ...]}. NC 로 만든 계획이면 {}.
+
+    워킹스텝마다 공구를 적을 수 있어, 한 T번호에 서로 다른 제원이 적혀 있으면 모두 돌려준다.
+    """
+    rows = conn.execute(text("""
+        SELECT ws.tool_number, ws.planned_tool_spec
+        FROM workingstep ws
+        JOIN workplan w ON w.workplan_id = ws.workplan_id
+        JOIN job j ON j.workplan_id = w.workplan_id
+        WHERE j.job_id = :jid AND w.plan_source = 'STEPNC_XML' AND ws.planned_tool_spec IS NOT NULL
+        ORDER BY ws.step_order
+    """), {"jid": job_id}).all()
+    if not rows:
+        return {}
+    from tool_xml import planned_tool
+
+    found = {}
+    for number, spec in rows:
+        tool = planned_tool(spec)
+        if tool is not None and tool not in found.setdefault(int(number), []):
+            found[int(number)].append(tool)
+    return found
+
+
+def compare_with_plan(planned, used):
+    """계획 공구들(planned_tools 의 값)과 실제로 쓴 공구 한 행을 비교한다. (같은지, 다른 까닭).
+
+    PLAN_COLUMNS 네 칸만 보고, 어느 한쪽이라도 모르는 칸은 넘긴다. 비교할 칸이 하나도 없으면 (None, None).
+    """
+    compared, reasons = False, []
+    for plan in planned or ():
+        for column, label in PLAN_COLUMNS.items():
+            # 두 쪽 모두 CSV 표기로 맞춰 비교한다. 12.000 과 12 는 같은 직경이다
+            want, have = spec_text(plan.get(column)), spec_text((used or {}).get(column))
+            if want == "" or have == "":
+                continue
+            compared = True
+            reason = f"{label}: 계획 {want}, 실제 {have}"
+            if want != have and reason not in reasons:
+                reasons.append(reason)
+    if not compared:
+        return None, None
+    return not reasons, " · ".join(reasons) or None
+
+
 def job_tool_rows(conn, job_id):
     """Job 의 T번호별 공구를 가공 순서대로. 지정이 있으면 지정, 없으면 워킹스텝의 T번호 자동 연결.
 
     각 행 (JSON 으로 바로 내보낼 수 있는 값만):
       tool_number, tool_code(T06), steps(워킹스텝 수), in_workplan(현재 워킹스텝에 있는 번호인지),
       basis('지정' | '자동' | '없음'), tool_id(지금 공구 마스터 행, 없으면 None),
-      in_master(지금 공구 마스터에 있는지), label, spec(제원, CSV 표기), assigned_by, assigned_at
+      in_master(지금 공구 마스터에 있는지), label, spec(제원, CSV 표기), assigned_by, assigned_at,
+      matches_plan(공정계획 XML 에 적힌 공구와 같은지. 계획에 공구 제원이 없으면 None), plan_mismatch_reason
     """
     called = tools_in_job_workplan(conn, job_id)
     assigned = load_assignments(conn, job_id)
     tools = load_tools(conn)
+    planned = planned_tools(conn, job_id)
 
     numbers = list(called) + sorted(n for n in assigned if n not in called)
     rows = []
@@ -324,6 +410,7 @@ def job_tool_rows(conn, job_id):
                 basis, spec, in_master = "자동", tools[tool_id], True
             else:
                 basis, spec, in_master = "없음", None, False
+        matches_plan, mismatch = compare_with_plan(planned.get(number), spec)
         rows.append({
             "tool_number": number,
             "tool_code": format_tool_code(number),
@@ -336,5 +423,7 @@ def job_tool_rows(conn, job_id):
             "spec": {col: spec_text(spec.get(col)) for col in SNAPSHOT_COLUMNS} if spec else None,
             "assigned_by": pick["assigned_by"] if pick else None,
             "assigned_at": _iso(pick["assigned_at"]) if pick else None,
+            "matches_plan": matches_plan,
+            "plan_mismatch_reason": mismatch,
         })
     return rows

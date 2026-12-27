@@ -17,6 +17,12 @@ DB 는 보지 않는다. 파일만 제자리에 놓으면 수집기가 다시 �
 이미 있는 파일은 건드리지 않고 없는 것만 채운다. 여러 번 돌려도 결과가 같고, 살아남은
 원본을 보관소 사본으로 덮어써 버리는 사고가 나지 않는다.
 
+공구 마스터는 정본만
+--------------------
+보관소 루트에는 공구 마스터가 두 벌(공구 마스터.xml · 공구 마스터.csv) 있다. 둘 다 되돌리면 수집기가 이름순으로
+CSV 를 먼저 반영하면서 보관본을 새로 쓰고, 뒤따르는 XML 은 '보관본보다 오래된 파일' 이 되어 인서트 · 홀더 정보를
+잃는다. 그래서 XML 이 있으면 CSV 는 되돌리지 않는다.
+
 사용법
 ------
     python backend/restore_from_vault.py            # 미리보기
@@ -31,6 +37,7 @@ if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
 import job_layout
+import vault_layout
 from vault_manager import RAW_DATA_ROOT, VAULT_ROOT, ensure_vault_root
 
 
@@ -40,12 +47,15 @@ def plan_restore():
     상태: "copy" 되돌릴 대상 · "skip" 이미 있음
     """
     plan = []
+    has_tool_master_xml = os.path.exists(os.path.join(VAULT_ROOT, vault_layout.tool_master_xml_rel()))
     for root, _dirs, files in os.walk(VAULT_ROOT):
         for name in files:
             src = os.path.join(root, name)
             if job_layout.is_ignored_file(src):
                 continue
             rel = os.path.relpath(src, VAULT_ROOT)
+            if has_tool_master_xml and rel == vault_layout.tool_master_rel():
+                continue
             dest = os.path.join(RAW_DATA_ROOT, rel)
             plan.append((src, dest, "skip" if os.path.exists(dest) else "copy"))
     plan.sort(key=lambda t: t[1])

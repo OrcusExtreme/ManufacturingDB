@@ -11,7 +11,7 @@
       {Project}/{Part}/{JobID}/XML · NC · TDMS · Log · Surface_Roughness
                               /processed_parquet · etc
       {Project}/{Part}/CAD_Files/
-      공구 마스터.csv
+      공구 마스터.xml · 공구 마스터.csv
 
 왜 바꿨나
 ---------
@@ -87,8 +87,16 @@ def tool_master_rel(file_name=None):
     return file_name or TOOL_MASTER_FILENAME
 
 
-# 공구 마스터 보관본. tool_inserter 가 반영에 성공할 때마다 DB 내용을 이 이름의 CSV 로 덮어쓴다.
+def tool_master_xml_rel():
+    """보관소 루트의 공구 마스터 정본 (ISO 14649 XML)."""
+    return tool_master_rel(TOOL_MASTER_XML_FILENAME)
+
+
+# 공구 마스터 보관본. tool_inserter 가 반영에 성공할 때마다 DB 내용을 이 두 이름으로 덮어쓴다.
+#   XML  정본. 인서트 · 홀더처럼 CSV 에 적을 칸이 없는 정보까지 들어 있다. 복원할 때는 이것만 되돌린다.
+#   CSV  XML 에서 21개 열만 뽑은 것. 사람이 열어 보거나 V3.3.5 이하로 되돌릴 때 쓴다.
 # (예전 이름 '실험실 공구 정리.xlsx' 는 ISO 14649 형식 이전의 실험실 시트다 — tool_inserter 설명 참고)
+TOOL_MASTER_XML_FILENAME = "공구 마스터.xml"
 TOOL_MASTER_FILENAME = "공구 마스터.csv"
 
 

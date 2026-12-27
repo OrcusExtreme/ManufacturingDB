@@ -18,5 +18,7 @@ pyarrow>=14.0.1
 scipy>=1.12.0
 nptdms>=1.9.0
 psutil>=6.0.0
+# ISO 14649 tool / process plan XML (backend/xml_safe.py, backend/tool_xml.py).
+lxml>=6.2.1
 fastapi>=0.110.0
 uvicorn>=0.28.0

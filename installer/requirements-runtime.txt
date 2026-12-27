@@ -20,6 +20,8 @@ scipy==1.18.1
 npTDMS==1.11.0
 psutil==7.2.2
 pillow==12.3.0
+# ISO 14649 tool / process plan XML: safe parsing, XSD validation, canonical hash.
+lxml==6.2.1
 # REST API module of the controller (tools/run_api.py, port 8000)
 fastapi==0.143.0
 uvicorn==0.52.4

@@ -8,7 +8,7 @@
 검사 항목
   1. 명령줄로 올리기 — 새 컬럼이 모두 붙고, 다시 돌리면 '없음 (이미 최신)'
   2. 자료 — 기존 칸은 updated_at 까지 그대로, 기존 행의 기본값, 공구 50개의 XML · 도메인, 공구 마스터 CSV 바이트,
-     XML 을 채우는 동안에는 다른 쪽이 공구를 바꾸지 못함
+     XML 을 채우는 동안에는 다른 쪽이 공구를 바꾸지 못하고, 그 직전에 바뀌면 바뀐 값으로 채움
   3. 구조 — 올린 DB 와 새로 만든 DB 의 SHOW CREATE TABLE 이 같음 (컬럼 순서 · 설명 포함)
   4. 한 컬럼이 실패 — 나머지는 붙고 이름이 보고되며, 원인을 없애면 같은 구조가 됨
   5. 다른 연결이 표를 붙잡고 있음 — 표마다 정한 시간만 기다리고, 막힌 표만 다음으로 미룸
@@ -99,7 +99,8 @@ def seed():
         assert conn.execute(text("SELECT DATABASE()")).scalar() == SCRATCH
         for ddl in V334_DDL:
             conn.exec_driver_sql(ddl.replace("%", "%%"))       # pymysql 이 설명의 % 를 자리표시로 읽지 않게
-        conn.execute(Tool.__table__.insert(), tool_inserter.parse_tool_master(CSV_PATH))
+        conn.execute(Tool.__table__.insert(), [{c: row[c] for c in tool_inserter.TOOL_COLUMNS}
+                                               for row in tool_inserter.parse_tool_master(CSV_PATH)])
         conn.execute(text(f"UPDATE tool SET created_at = '{PAST}', updated_at = '{PAST}'"))
         for sql in (
                 "INSERT INTO part (part_name, project_code, stock_x) VALUES ('Part', 'Proj', 121), ('Other', 'Proj', NULL)",
@@ -154,20 +155,22 @@ def patch():
     return added, failed, out.getvalue()
 
 
-def change_during_backfill():
-    """XML 을 채우는 도중에 다른 연결이 공구를 바꾸려 할 때의 MySQL 오류 번호 (1205 = 기다리다 포기, None = 바뀜).
+def change_during_backfill(moment):
+    """XML 을 채우는 도중에 다른 연결이 공구 50번을 바꾸려 할 때의 MySQL 오류 번호와 그 뒤 50번의 XML.
 
-    바뀌면 옛 제원으로 만든 XML 이 새 공구에 붙는다. 첫 행을 쓰기 직전에 아직 쓰지 않은 마지막 행을 바꿔 본다.
+    오류 번호가 1205 면 기다리다 포기한 것이고 None 이면 바뀐 것이다. moment(실행할 문장 -> 지금인지) 직전에 바꿔
+    본다. 옛 제원으로 만든 XML 이 새 공구에 붙으면 안 된다.
     """
     tried = []
 
     def change(_conn, _cursor, sql, *_rest):
-        if sql.startswith("UPDATE tool SET") and not tried:
+        if moment(sql) and not tried:
             tried.append(None)
             with create_engine(scratch.url).connect() as other:
                 other.execute(text("SET SESSION innodb_lock_wait_timeout = 1"))
                 try:
                     other.execute(text("UPDATE tool SET memo = '바뀜' WHERE tool_id = 50"))
+                    other.commit()
                 except OperationalError as e:
                     tried[0] = e.orig.args[0]
     with scratch.connect() as conn:
@@ -179,7 +182,8 @@ def change_during_backfill():
         finally:
             event.remove(scratch, "before_cursor_execute", change)
         conn.commit()
-    return tried == [1205] and filled == 50 and not problems, tried
+    assert filled == 50 and not problems, (filled, problems)
+    return tried, scalar("SELECT spec_xml FROM tool WHERE tool_id = 50")
 
 
 def scalar(sql):
@@ -234,8 +238,11 @@ def main():
         with open(CSV_PATH, "rb") as f:
             check("내보낸 공구 마스터 CSV 가 docs/tool_iso14649.csv 와 바이트까지 같음",
                   tool_inserter.export_tool_master_csv() == f.read())
-        blocked, tried = change_during_backfill()
-        check("XML 을 채우는 동안에는 다른 쪽이 공구를 바꾸지 못함", blocked, str(tried))
+        # 첫 행을 쓰기 직전에, 아직 쓰지 않은 마지막 행을 바꿔 본다
+        tried, xml = change_during_backfill(lambda sql: sql.startswith("UPDATE tool SET"))
+        check("XML 을 채우는 동안에는 다른 쪽이 공구를 바꾸지 못함", tried == [1205] and "바뀜" not in xml, str(tried))
+        tried, xml = change_during_backfill(lambda sql: sql.startswith("SELECT") and "FOR UPDATE" in sql)
+        check("읽고 나서 잠그기 전에 바뀌면 바뀐 값으로 채움", tried == [None] and "<memo>바뀜</memo>" in xml, f"{tried} {xml}")
 
         print("\n[3] 구조")
         different = different_from_fresh()

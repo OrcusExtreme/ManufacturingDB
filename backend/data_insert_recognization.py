@@ -15,12 +15,43 @@ from parsers.log_parser import parse_log
 from parsers.roughness_parser import parse_roughness
 from parsers.cad_parser import parse_cad
 from parsers.nc_parser import parse_nc
-from tool_inserter import is_tool_master_file, sync_from_watch_folder
+from parsers.stepnc_xml_parser import parse_stepnc_xml
+from tool_inserter import ensure_vault_tool_master_xml, is_tool_master_file, sync_from_watch_folder
 from pipeline_control import is_parser_enabled, get_config
+from xml_safe import peek_root_tag
+
+
+def _is_tool_catalog(file_path):
+    """공구 마스터로 받는 XML(<tool_catalog>)인지. 이름만 맞는 다른 XML 을 가려낸다."""
+    try:
+        return file_path.lower().endswith(".xml") and peek_root_tag(file_path) == "tool_catalog"
+    except OSError:         # 아직 복사 중이거나 다른 프로그램이 쥐고 있다
+        return False
+
+
+def files_at_startup(watch_dir):
+    """수집기를 켤 때 다시 훑을 기존 파일들 (os.walk 순서).
+
+    감시 폴더 루트에 공구 마스터 XML 과 CSV · XLSX 가 함께 있으면 XML 만 넘긴다. 이름순으로는 CSV 가 먼저라, 둘 다
+    넘기면 CSV 를 반영하면서 보관본이 새로 쓰이고 뒤따르는 XML 은 '보관본보다 오래된 파일' 로 버려진다.
+    실행 중에 새로 놓이는 파일에는 이 규칙이 없다. 사람이 방금 넣은 파일이라 종류와 관계없이 본다.
+    """
+    for root_dir, _dirs, files in os.walk(watch_dir):
+        paths = [os.path.join(root_dir, name) for name in files]
+        if root_dir == watch_dir:
+            masters = [path for path in paths if is_tool_master_file(path)]
+            if any(_is_tool_catalog(path) for path in masters):
+                extra = [path for path in masters if not path.lower().endswith(".xml")]
+                paths = [path for path in paths if path not in extra]
+                for path in extra:
+                    print(f"[알림] 공구 마스터 XML 이 함께 있어 건너뜁니다: {path}")
+        yield from paths
+
 
 class MachiningDataHandler(FileSystemEventHandler):
-    def __init__(self, max_cache_size=10000):
+    def __init__(self, max_cache_size=10000, watch_dir=RAW_DATA_ROOT):
         super().__init__()
+        self.watch_dir = os.path.abspath(watch_dir)
         self.processed_files = OrderedDict()
         self.max_cache_size = max_cache_size
         self.file_queue = queue.Queue()
@@ -183,12 +214,9 @@ class MachiningDataHandler(FileSystemEventHandler):
                 prefix = f"{rel_parts[0]}/{rel_parts[1]}/"
                 target_jobs = db.query(Job).filter(Job.source_folder.like(f"{prefix}%")).all()
             else:
+                # 폴더 번호로 job_id 를 찾지 않는다. 둘은 다를 수 있어서 지우지 않은 다른 폴더의 Job 이 함께 잡혔다.
                 sf = f"{rel_parts[0]}/{rel_parts[1]}/{rel_parts[2]}"
-                is_num = rel_parts[2].isdigit()
-                target_jobs = db.query(Job).filter(
-                    (Job.source_folder == sf) | 
-                    ((Job.job_id == int(rel_parts[2])) if is_num else False)
-                ).all()
+                target_jobs = db.query(Job).filter(Job.source_folder == sf).all()
 
         return target_jobs
         
@@ -238,17 +266,29 @@ class MachiningDataHandler(FileSystemEventHandler):
         file_extension = os.path.splitext(file_path_norm)[1].lower()
         file_name = os.path.basename(file_path_norm)
 
-        # 공구 마스터 파일(공구 마스터.csv 등)인 경우 별도로 처리하고 종료.
-        # 일반 .csv(조도 데이터)보다 먼저 걸러야 조도 파서로 넘어가지 않는다.
+        # 공구 마스터 파일(공구 마스터.xml · .csv 등)인 경우 별도로 처리하고 종료.
+        # 일반 .csv(조도 데이터) · .xml(장비 XML)보다 먼저 걸러야 그쪽 파서로 넘어가지 않는다.
         # 옛 실험실 시트(실험실 공구 정리.xlsx)도 여기로 오지만, 입력기가 형식을 보고 반영을 거부한다.
         # 기동 시 스캔으로 다시 들어온 같은 파일·옛 파일은 입력기가 걸러 낸다 (sync_from_watch_folder).
         if is_tool_master_file(file_name):
+            # 공구 마스터는 감시 폴더 바로 아래에 놓은 파일만이다. Job 폴더에 참고로 넣어 둔 사본이 공구 목록을
+            # 통째로 바꾸면 안 된다. 다른 자료로도 읽지 않는다 (.csv 는 조도, .xml 은 장비 XML 로 오인된다).
+            folder = os.path.dirname(os.path.abspath(file_path_norm))
+            if os.path.normcase(folder) != os.path.normcase(self.watch_dir):
+                print(f"[경고] 공구 마스터는 감시 폴더({self.watch_dir}) 바로 아래에 놓은 파일만 반영합니다. "
+                      f"이 파일은 처리하지 않았습니다: {file_path_norm}")
+                self._mark_processed(file_path_norm)
+                return
             if not self.wait_for_file_ready(file_path_norm):
                 print(f"[오류] 공구 마스터 파일이 준비되지 않았습니다: {file_path_norm}")
                 return
-
-            sync_from_watch_folder(file_path_norm)
+            # 읽기 전에 표시한다. 읽는 동안 파일이 다시 바뀌면 on_modified 가 표시를 지우고 한 번 더 넣는다.
             self._mark_processed(file_path_norm)
+            if file_extension == '.xml' and not _is_tool_catalog(file_path_norm):
+                print(f"[경고] 맨 바깥 태그가 <tool_catalog> 인 XML 만 공구 마스터로 반영합니다. "
+                      f"이 파일은 처리하지 않았습니다: {file_path_norm}")
+                return
+            sync_from_watch_folder(file_path_norm)
             return
 
         # 지원하는 파일 확장자인지 먼저 확인 (desktop.ini 등 불필요한 시스템 파일 무시)
@@ -266,6 +306,7 @@ class MachiningDataHandler(FileSystemEventHandler):
 
         # 계층형 폴더 구조 분석:
         #   machining_raw_data / Project / Part / CAD_Files / 도면
+        #   machining_raw_data / Project / Part / STEPNC_Plans / 공정계획 XML
         #   machining_raw_data / Project / Part / JobID / {XML|Log|TDMS|NC|Surface_Roughness|etc} / 파일
         parts = file_path_norm.split(os.sep)
         try:
@@ -284,7 +325,8 @@ class MachiningDataHandler(FileSystemEventHandler):
 
         # Job 폴더 바로 아래 떨어진 파일은 확장자에 맞는 하위 폴더로 옮긴 뒤 처리한다.
         # (장비가 예전 방식으로 한 폴더에 쏟아내도 구조가 저절로 정리된다)
-        if len(rel_parts) == 4 and rel_parts[2] != job_layout.CAD_DIR:
+        is_stepnc_plan = job_layout.is_stepnc_dir(rel_parts[2])
+        if len(rel_parts) == 4 and rel_parts[2] != job_layout.CAD_DIR and not is_stepnc_plan:
             moved = job_layout.relocate_into_subdir(file_path_norm)
             if os.path.normpath(moved) != file_path_norm:
                 print(f"[정리] {file_name} -> {os.path.basename(os.path.dirname(moved))}/ 로 이동")
@@ -307,6 +349,10 @@ class MachiningDataHandler(FileSystemEventHandler):
                 if guess:
                     sub_kind = guess
                     break
+
+        # 공정계획 폴더 안에는 분류 폴더가 없다. 그 안에 etc 같은 폴더를 만들어도 Job 의 파일로 읽지 않는다.
+        if is_stepnc_plan:
+            sub_kind = None
 
         if sub_kind == job_layout.PARQUET_DIR:
             return      # 시스템이 만든 산출물이라 다시 수집할 필요가 없다
@@ -340,12 +386,12 @@ class MachiningDataHandler(FileSystemEventHandler):
             
         project_name = rel_parts[0]
         part_name = rel_parts[1]
-        folder_level_3 = rel_parts[2] # JobID 또는 CAD_Files
+        folder_level_3 = rel_parts[2] # JobID 또는 CAD_Files · STEPNC_Plans
 
         is_cad = folder_level_3 == job_layout.CAD_DIR
         is_roughness = sub_kind == job_layout.ROUGHNESS_DIR
         current_job_id = None
-        if not is_cad:
+        if not is_cad and not is_stepnc_plan:
             current_job_id = f"{project_name}/{part_name}/{folder_level_3}"
 
         print(f"[처리] 파일 감지: {file_path_norm}")
@@ -363,6 +409,15 @@ class MachiningDataHandler(FileSystemEventHandler):
                         print(f"  -> [파서 비활성화] CAD 파서가 꺼져 있어 처리를 건너뜁니다: {file_name}")
                         return
                     self.process_cad(file_path_norm, project_name, part_name)
+            elif is_stepnc_plan:
+                if file_extension != '.xml':
+                    print(f"  -> [알림] {job_layout.STEPNC_DIR} 폴더에는 공정계획 XML 만 넣습니다. "
+                          f"처리하지 않았습니다: {file_name}")
+                    return
+                if not is_parser_enabled('xml'):
+                    print(f"  -> [파서 비활성화] XML 파서가 꺼져 있어 처리를 건너뜁니다: {file_name}")
+                    return
+                self.process_stepnc_plan(file_path_norm, project_name, part_name)
             elif is_roughness:
                 if file_extension in ['.txt', '.csv', '.fpk']:
                     if not is_parser_enabled('roughness'):
@@ -416,6 +471,10 @@ class MachiningDataHandler(FileSystemEventHandler):
     def process_xml(self, file_path, job_id=None):
         parse_xml(file_path, job_id)
         
+    def process_stepnc_plan(self, file_path, project_name, part_name):
+        """부품 폴더에 미리 넣은 공정계획. Job 은 만들지 않는다."""
+        parse_stepnc_xml(file_path, project_code=project_name, part_name=part_name)
+
     def process_tdms(self, file_path, job_id=None):
         parse_tdms(file_path, job_id)
 
@@ -445,6 +504,9 @@ def start_pipeline(watch_dir):
     if not vault_ok:
         print("[경고] 원본 백업이 저장되지 않습니다. .env 의 ORCUS_DB_DATA_DIR /"
               " ORCUS_VAULT_ROOT 설정과 폴더 권한을 확인하세요.")
+    else:
+        # 기존 파일을 훑기 전에 한다. 감시 폴더의 공구 마스터가 먼저 반영되면 만들 필요가 없어진다.
+        ensure_vault_tool_master_xml()
 
     try:
         from recovery_engine import backfill_missing_job_metadata
@@ -467,16 +529,14 @@ def start_pipeline(watch_dir):
     except Exception as w_err:
         print(f"[경고] 날씨 자동 기록 시작 실패: {w_err}")
 
-    event_handler = MachiningDataHandler()
+    event_handler = MachiningDataHandler(watch_dir=watch_dir)
     
     print(f"[알림] 기존 파일 스캔 중... ({watch_dir})")
     
     # 1-pass 스캔: 기존 파일들을 큐에 적재
-    for root_dir, dirs, files in os.walk(watch_dir):
-        for file in files:
-            file_path = os.path.join(root_dir, file)
-            event_handler.file_queue.put(file_path)
-            
+    for file_path in files_at_startup(watch_dir):
+        event_handler.file_queue.put(file_path)
+
     observer = Observer()
     observer.schedule(event_handler, watch_dir, recursive=True)
     observer.start()

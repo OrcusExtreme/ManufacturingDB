@@ -1,16 +1,19 @@
-"""공구 마스터 입력기 — ISO 14649 형식 파일(CSV · XLSX)로 `tool` 테이블을 통째로 교체한다.
+"""공구 마스터 입력기 — ISO 14649 형식 파일(XML · CSV · XLSX)로 `tool` 테이블을 통째로 교체한다.
 
-파일 형식은 docs/tool_iso14649.csv 와 같다. 첫 줄이 열 이름(TOOL_COLUMNS)이고, 빈 칸은 '모름'이라
+CSV · XLSX 의 형식은 docs/tool_iso14649.csv 와 같다. 첫 줄이 열 이름(TOOL_COLUMNS)이고, 빈 칸은 '모름'이라
 NULL 로 들어간다(DEFAULT 로 채우지 않는다 — 모르는 코너 R 이 0 으로 저장되면 거짓이 된다).
+XML 의 형식은 docs/schemas/iso14649_tool_v1.xsd 의 <tool_catalog> 다 (backend/tool_xml.py). 인서트 · 홀더 ·
+추천 절삭조건(확장 영역)은 XML 에만 적을 수 있다.
 대시보드 '공구 마스터' 화면의 업로드와, 수집기(Watchdog)가 감시 폴더에서 공구 마스터 파일을
 발견했을 때 이 모듈을 부른다.
 
 교체 절차
   1. 파일 전체를 먼저 검사한다. 한 칸이라도 틀리면 **DB 를 건드리지 않고** 이유를 돌려준다.
-  2. 기존 공구를 모두 지우고 파일 내용을 넣는다 (한 트랜잭션).
+  2. 기존 공구를 모두 지우고 파일 내용을 넣는다 (한 트랜잭션). CSV · XLSX 면 기존 공구의 확장 영역을 같은
+     공구인 새 행으로 옮긴다. 옮길 데가 없는 것이 있으면 넣지 않고 그 목록을 돌려준다.
   3. 가공 이력(workingstep)의 공구 연결을 T번호 기준으로 다시 맺는다.
-  4. tool_id 를 1번부터 다시 매기고, DB 내용을 그대로 내보낸 CSV 를 보관소에
-     '공구 마스터.csv' 로 남긴다. 무엇을 올렸든(CSV · XLSX) 보관본은 이 한 가지 형식이다.
+  4. tool_id 를 1번부터 다시 매기고, DB 내용을 보관소에 '공구 마스터.xml'(정본)과 '공구 마스터.csv' 로
+     남긴다. 무엇을 올렸든 보관본은 이 두 가지다.
 
 옛 실험실 시트(실험실 공구 정리.xlsx — 회사명 / 공구 종류 / 규격 / 5축 가공기 열)는 받지 않는다.
 그 시트에는 ISO 분류와 치수가 없어서, 받아들이면 조사해 채운 공구 마스터를 덮어써 버린다.
@@ -32,6 +35,7 @@ from sqlalchemy import inspect, select, text
 from DB.database import SessionLocal, engine
 from DB.models import Tool, Workingstep
 import vault_layout
+from natural_sort import natural_sorted
 from vault_manager import get_vault_path
 
 # 공구 코드 표기·매칭 규칙은 backend/tool_codes.py 한 곳에만 둔다.
@@ -40,6 +44,7 @@ from tool_codes import canonical_tool_code, index_by_number, tool_code_number
 # 보관소 루트(= 감시 폴더 루트와 같은 자리)에 남기는 공구 마스터 파일 이름
 TOOL_MASTER_VAULT_FILENAME = vault_layout.TOOL_MASTER_FILENAME
 TOOL_MASTER_VAULT_REL_PATH = vault_layout.tool_master_rel()
+TOOL_MASTER_XML_VAULT_FILENAME = vault_layout.TOOL_MASTER_XML_FILENAME
 
 # 파일 열 = 테이블 열 (순서 포함). tool_id · created_at · updated_at 은 DB 가 채운다.
 # 이 목록이 CSV 헤더 검사 · 내보내기 · Job 공구 스냅샷과 재연결을 함께 정한다. XML 칸은 여기 넣지 않는다.
@@ -51,7 +56,7 @@ TOOL_COLUMNS = (
     "stock_count", "gauge_length", "memo",
 )
 DB_FILLED_COLUMNS = ("tool_id", "created_at", "updated_at")
-# 공구 마스터 파일에는 없고 테이블에만 있는 ISO 14649 XML 칸. 지금은 backfill_spec_xml() 만 채운다.
+# CSV · XLSX 에는 없고 테이블에만 있는 ISO 14649 XML 칸. 파일을 읽을 때(parse_tool_master) 함께 만든다.
 TOOL_XML_COLUMNS = ("tool_domain", "spec_xml", "spec_xml_version", "spec_xml_sha256")
 TOOL_DB_COLUMNS = TOOL_COLUMNS + TOOL_XML_COLUMNS
 
@@ -82,6 +87,7 @@ _DECIMAL_COLUMNS = {   # (전체 자릿수, 소수 자릿수) — 스키마의 D
     "point_angle": (5, 2), "approach_angle": (5, 2), "helix_angle": (4, 2), "gauge_length": (6, 3),
 }
 _INTEGER_COLUMNS = ("number_of_teeth", "stock_count")
+_INTEGER_MAX = 2147483647      # MySQL INT
 _STRING_LIMITS = {"manufacturer": 50, "model_code": 100, "tool_material": 30, "coating_type": 50}
 _TRUE = {"1", "TRUE", "Y", "YES"}
 _FALSE = {"0", "FALSE", "N", "NO"}
@@ -89,24 +95,35 @@ _FALSE = {"0", "FALSE", "N", "NO"}
 # 옛 실험실 시트의 열 이름. 이것이 보이고 새 열이 없으면 옛 형식이다.
 _LEGACY_MARKERS = ("5축 가공기", "공구 종류", "회사명")
 # 감시 폴더에서 공구 마스터로 다룰 파일 이름 (옛 시트도 받아서 '옛 형식'이라고 알려 준다)
+# 'tool_catalog' 는 넣지 않는다. 예제(docs/schemas/examples/tool_catalog_milling_sample.xml)를 감시 폴더에
+# 복사하는 순간 공구 마스터가 예제 몇 건으로 바뀐다.
 _TOOL_MASTER_NAME_HINTS = ("공구 마스터", "tool_iso14649", "실험실 공구 정리")
+_TOOL_MASTER_EXTENSIONS = (".csv", ".xlsx", ".xml")
 
 
 class ToolMasterError(Exception):
-    """파일을 반영할 수 없다. problems 에 사람이 읽을 이유가 행 번호와 함께 담긴다."""
+    """파일을 반영할 수 없다. problems 에 사람이 읽을 이유가 행 번호와 함께 담긴다.
 
-    def __init__(self, summary, problems=()):
+    lost 는 CSV · XLSX 로 바꾸면 인서트 · 홀더 · 추천 절삭조건을 잃는 공구들이다. 그 때문에 멈췄을 때만 있다.
+    """
+
+    def __init__(self, summary, problems=(), lost=()):
         super().__init__(summary)
         self.summary = summary
         self.problems = list(problems)
+        self.lost = list(lost)
 
 
 @dataclass
 class ImportResult:
-    """parse_and_insert_tools 의 결과. ok 가 False 면 DB 는 그대로다."""
+    """parse_and_insert_tools · add_tool 의 결과. ok 가 False 면 DB 는 그대로다."""
     ok: bool
     message: str
     problems: list = field(default_factory=list)
+    # 확장 영역을 잃게 되어 멈췄을 때 그 공구들. allow_drop_extensions 로 다시 부르면 버리고 바꾼다
+    lost: list = field(default_factory=list)
+    # 반영은 했지만 잘못 적은 것 같은 칸 (예: 코너 R 이 직경의 절반이 아닌 볼 엔드밀)
+    doubts: list = field(default_factory=list)
     inserted: int = 0
     mounted: int = 0
     deleted: int = 0
@@ -115,6 +132,8 @@ class ImportResult:
     # 업로드 때 사람이 지정한 Job 공구(job_tool_assignment) 중 새 마스터에서 다시 찾은 것 / 못 찾은 것
     job_linked: int = 0
     job_unlinked: int = 0
+    # CSV · XLSX 로 바꿀 때 기존 공구의 확장 영역(인서트 · 홀더 · 추천 절삭조건)을 물려받은 새 행 수
+    extensions_kept: int = 0
     resequenced: int = 0
     archived: str = ""
 
@@ -127,7 +146,11 @@ def is_tool_master_file(file_name):
     """수집기가 공구 마스터로 넘길 파일인지 (이름과 확장자로 판단)."""
     base = os.path.basename(file_name)
     ext = os.path.splitext(base)[1].lower()
-    return ext in (".csv", ".xlsx") and any(h in base for h in _TOOL_MASTER_NAME_HINTS)
+    return ext in _TOOL_MASTER_EXTENSIONS and any(h in base for h in _TOOL_MASTER_NAME_HINTS)
+
+
+def _is_xml(file_path):
+    return os.path.splitext(file_path)[1].lower() == ".xml"
 
 
 # ---------------------------------------------------------------------------
@@ -166,7 +189,7 @@ def _read_table(file_path):
         else:
             raise ToolMasterError("파일 인코딩을 읽지 못했습니다 (UTF-8 또는 CP949 CSV 여야 합니다).")
     else:
-        raise ToolMasterError(f"지원하지 않는 파일 형식입니다: {ext} (CSV 또는 XLSX)")
+        raise ToolMasterError(f"지원하지 않는 파일 형식입니다: {ext} (XML · CSV · XLSX)")
 
     if not raw:
         raise ToolMasterError("빈 파일입니다.")
@@ -201,8 +224,10 @@ def _to_int(raw):
         value = Decimal(raw)
     except InvalidOperation:
         raise ValueError(f"정수가 아닙니다 ('{raw}')")
-    if value != value.to_integral_value() or value < 0:
+    if not value.is_finite() or value != value.to_integral_value() or value < 0:
         raise ValueError(f"0 이상의 정수여야 합니다 ('{raw}')")
+    if value > _INTEGER_MAX:
+        raise ValueError(f"{_INTEGER_MAX} 이하여야 합니다 ('{raw}')")
     return int(value)
 
 
@@ -255,8 +280,23 @@ def _normalize_row(cells_by_name):
     return row, problems
 
 
+def _with_xml(row):
+    """검사를 통과한 행에 XML 칸(TOOL_XML_COLUMNS)을 붙인다. XML 로 적을 수 없는 값이 있으면 ToolMasterError."""
+    # 늦게 불러온다: tool_xml 이 이 모듈의 검사와 표기 규칙을 가져다 쓴다.
+    from tool_xml import spec_xml_columns
+    row = {**row, "tool_domain": tool_domain_of(row["iso14649_class"])}
+    return {**row, **spec_xml_columns(row)}
+
+
 def parse_tool_master(file_path):
-    """파일을 읽어 검사를 통과한 행 목록을 돌려준다. 틀린 곳이 있으면 ToolMasterError."""
+    """파일을 읽어 검사를 통과한 행 목록을 돌려준다. 틀린 곳이 있으면 ToolMasterError.
+
+    행은 TOOL_DB_COLUMNS 의 키를 모두 갖는다. CSV · XLSX 로 읽은 행도 그 제원으로 만든 spec_xml 을 갖고,
+    그 공구 종류의 XML 에 없는 칸(예: 드릴의 코너 R)에 값이 있으면 여기서 거부한다.
+    """
+    if _is_xml(file_path):
+        from tool_xml import parse_tool_catalog_xml
+        return parse_tool_catalog_xml(file_path)
     header, body = _read_table(file_path)
 
     if "iso14649_class" not in header and any(m in header for m in _LEGACY_MARKERS):
@@ -285,6 +325,14 @@ def parse_tool_master(file_path):
         if any(c != "" for c in cells[len(header):]):
             problems.append(f"{line_no}행: 열 이름이 없는 칸에 값이 있습니다")
         row, row_problems = _normalize_row(dict(zip(header, cells)))
+        if not row_problems:
+            if all(value is None for value in row.values()):     # tool_id 같은 칸에만 값이 있는 줄
+                problems.append(f"{line_no}행: 값이 하나도 없는 공구입니다")
+                continue
+            try:
+                row = _with_xml(row)
+            except ToolMasterError as e:
+                problems += [f"{line_no}행 {problem}" for problem in e.problems]
         problems += [f"{line_no}행 {col}: {why}" for col, why in row_problems]
         code = row.get("tool_code")
         if code:
@@ -335,24 +383,98 @@ def export_tool_master_csv():
     return rows_to_csv(rows)
 
 
-def archive_tool_master():
-    """DB 의 공구 마스터를 보관소 루트에 '공구 마스터.csv' 로 남긴다. 보관 경로(실패하면 None).
+def export_tool_master_xml(natural_order=False):
+    """현재 공구 마스터를 ISO 14649 <tool_catalog> XML(UTF-8, bytes)로 내보낸다. 확장 영역까지 들어간다.
 
-    보관소를 감시 폴더로 되돌리면(보관소에서 원본 복원) 수집기가 이 파일로 공구 마스터를 다시 채운다.
+    CSV 와 같이 tool_id 순서(= 올린 행 순서)를 지킨다. 그래야 다시 올렸을 때 같은 공구 마스터가 된다.
+    natural_order 는 사람이 볼 때 쓴다: 장착 공구를 T번호 순으로 놓고 미장착 재고를 뒤에 둔다.
     """
+    from tool_xml import export_tool_catalog_xml
+    with engine.connect() as conn:
+        rows = _tool_rows(conn)
+    if natural_order:
+        rows = natural_sorted(rows, key=lambda r: r["tool_code"])
+    blank = [_tool_label(row) for row in rows if not row["spec_xml"]]
+    if blank:
+        print(f"    - [경고] XML 이 비어 있어 제원으로 새로 적었습니다: {', '.join(blank)}")
+    return export_tool_catalog_xml(rows)
+
+
+def _tool_rows(conn, lock=False):
+    """tool 테이블 전체 (tool_id 순서). lock 이면 이 트랜잭션이 끝날 때까지 다른 쪽이 고치지 못하게 한다."""
+    tool = Tool.__table__
+    query = select(tool.c.tool_id, *(tool.c[name] for name in TOOL_DB_COLUMNS)).order_by(tool.c.tool_id)
+    return [dict(row) for row in conn.execute(query.with_for_update() if lock else query).mappings()]
+
+
+def _write_to_vault(file_name, data, modified_ns=None):
+    """보관소 루트의 파일을 data 로 바꾼다. 경로를 돌려준다. modified_ns 를 주면 수정 시각을 그 값으로 한다.
+
+    임시 파일에 다 쓴 뒤 바꿔 끼운다. 파일을 바로 열면 그 순간 기존 보관본이 비워진다.
+    """
+    dest = get_vault_path(file_name)
+    tmp = dest + ".tmp"
     try:
-        # 내용을 먼저 다 만든 뒤 임시 파일에 쓰고 바꿔 끼운다. 파일을 먼저 열면 그 순간 기존
-        # 보관본이 비워져, 내보내기가 실패했을 때 보관소에 빈 파일만 남는다.
-        data = export_tool_master_csv()
-        dest = get_vault_path(TOOL_MASTER_VAULT_FILENAME)
-        tmp = dest + ".tmp"
         with open(tmp, "wb") as f:
             f.write(data)
+        if modified_ns is not None:
+            os.utime(tmp, ns=(modified_ns, modified_ns))
         os.replace(tmp, dest)
-        return dest
+    except OSError:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    return dest
+
+
+def archive_tool_master():
+    """DB 의 공구 마스터를 보관소 루트에 '공구 마스터.xml'(정본)과 '공구 마스터.csv' 로 남긴다.
+
+    정본의 경로를 돌려준다 (실패하면 None). 보관소를 감시 폴더로 되돌리면(보관소에서 원본 복원) 수집기가 정본으로
+    공구 마스터를 다시 채운다. 그래서 정본을 먼저 쓰고, 쓰지 못했으면 CSV 도 그대로 둔다. CSV 만 새것이면 복원할
+    때 옛 공구 마스터가 돌아온다.
+    """
+    try:
+        # 쓰기 전에 두 내용을 다 만든다. 내보내기가 실패하면 보관본은 손대지 않는다.
+        xml, csv_data = export_tool_master_xml(), export_tool_master_csv()
+        dest = _write_to_vault(TOOL_MASTER_XML_VAULT_FILENAME, xml)
     except Exception as e:
         print(f"    - [경고] 공구 마스터 보관 실패: {e}")
         return None
+    try:
+        _write_to_vault(TOOL_MASTER_VAULT_FILENAME, csv_data)
+    except Exception as e:
+        print(f"    - [경고] 정본({dest})은 보관했지만 {TOOL_MASTER_VAULT_FILENAME} 는 바꾸지 못했습니다 "
+              f"(엑셀에서 열려 있으면 닫아 주세요): {e}")
+    return dest
+
+
+def ensure_vault_tool_master_xml():
+    """보관소에 '공구 마스터.csv' 만 있으면 정본 XML 을 만든다. 만든 경로 (할 일이 없거나 실패하면 None).
+
+    V3.3.5 이하에서 올라온 PC 에는 CSV 만 있다. 수집기가 시작할 때와 설치할 때 부른다.
+
+    수정 시각은 CSV 의 것을 그대로 준다. 지금 시각으로 만들면, 감시 폴더에서 기다리던 새 공구 마스터 파일을
+    sync_from_watch_folder 가 '마지막으로 반영된 것보다 오래된 파일' 로 보고 버린다.
+    """
+    try:
+        csv_path = get_vault_path(TOOL_MASTER_VAULT_FILENAME)
+        if os.path.exists(get_vault_path(TOOL_MASTER_XML_VAULT_FILENAME)) or not os.path.exists(csv_path):
+            return None
+        with open(csv_path, "rb") as f:
+            same_as_db = f.read() == export_tool_master_csv()
+        if same_as_db:
+            data = export_tool_master_xml()          # DB 에는 확장 영역까지 있을 수 있다
+        else:                                        # 초기화해서 비었거나 DB 를 직접 고쳤다. 보관본의 내용을 지킨다
+            from tool_xml import export_tool_catalog_xml
+            data = export_tool_catalog_xml(parse_tool_master(csv_path))
+        dest = _write_to_vault(TOOL_MASTER_XML_VAULT_FILENAME, data, os.stat(csv_path).st_mtime_ns)
+    except Exception as e:
+        detail = "".join(f"\n        · {p}" for p in getattr(e, "problems", [])[:10])
+        print(f"[경고] 보관소에 {TOOL_MASTER_XML_VAULT_FILENAME} 을 만들지 못했습니다: {e}{detail}")
+        return None
+    print(f"[알림] 보관소의 공구 마스터를 ISO 14649 XML 로도 남겼습니다: {dest}")
+    return dest
 
 
 # ---------------------------------------------------------------------------
@@ -375,47 +497,80 @@ def _tool_label(row):
     return f"{' '.join(filter(None, (row['tool_code'] or '미장착', row['model_code'])))} (tool_id {row['tool_id']})"
 
 
-def backfill_spec_xml(conn):
-    """spec_xml 이 빈 공구에 도메인과 ISO 14649 XML 을 채운다. (XML 을 채운 수, [(공구, 못 채운 이유), ...])
+def _fresh_xml_columns(row):
+    """공구 한 행의 XML 칸(TOOL_XML_COLUMNS)이 지금 제원대로면 어떤 값이어야 하는지. 적을 수 없으면 ToolMasterError.
 
-    schema_patch 가 부른다. 커밋도 부르는 쪽이 한다.
+    확장 영역은 저장된 XML 의 것을 그대로 옮긴다. 분류가 바뀌었는데 도메인은 전에 적힌 그대로면 도메인도 새 분류로
+    다시 정한다. 전에 적힌 것과 다르면 사람이 정한 값이다.
+    """
+    from tool_xml import spec_xml_columns, stored_class_and_domain
+    domain, stored = row["tool_domain"], stored_class_and_domain(row["spec_xml"])
+    if stored and stored[0] != row["iso14649_class"] and stored[1] == domain:
+        domain = None
+    domain = tool_domain_of(row["iso14649_class"], domain)
+    return {"tool_domain": domain,
+            **spec_xml_columns({**row, "tool_domain": domain}, extensions_from=row["spec_xml"])}
+
+
+def _xml_updates(rows):
+    """공구마다 고쳐야 할 XML 칸. ([(tool_id, 바꿀 값)], [(공구, XML 을 적지 못한 이유)])"""
+    updates, problems = [], []
+    unavailable = None
+    try:
+        from tool_xml import extension_names, tool_schema
+        tool_schema()
+    except Exception as e:
+        unavailable = f"XML 을 만들 수 없습니다 ({type(e).__name__}: {e})"
+
+    blank = 0
+    for row in rows:
+        try:
+            if unavailable:
+                raise ToolMasterError(unavailable)
+            fresh = _fresh_xml_columns(row)
+        except ToolMasterError as e:
+            # 도메인은 분류만으로 정해지므로 채운다. 제원과 어긋난 XML 은 남겨 두지 않는다 (틀린 XML 보다 빈칸이 낫다)
+            fresh = {"tool_domain": tool_domain_of(row["iso14649_class"], row["tool_domain"])}
+            if unavailable:
+                blank += row["spec_xml"] is None
+            else:
+                fresh |= dict.fromkeys(("spec_xml", "spec_xml_version", "spec_xml_sha256"))
+                dropped = extension_names(row)
+                reason = " / ".join(e.problems)
+                problems.append((_tool_label(row), reason + (
+                    f" (이 공구의 {', '.join(dropped)} 도 지웠습니다. 보관소의 {TOOL_MASTER_XML_VAULT_FILENAME} 에는 "
+                    f"남아 있습니다)" if dropped else "")))
+        changed = {name: value for name, value in fresh.items() if row[name] != value}
+        if changed:
+            updates.append((row["tool_id"], changed))
+    if blank:
+        problems.append((f"공구 {blank}개", unavailable))
+    return updates, problems
+
+
+def backfill_spec_xml(conn):
+    """공구의 도메인과 ISO 14649 XML 을 지금 제원에 맞춘다. (XML 을 적은 수, [(공구, 못 적은 이유), ...])
+
+    schema_patch 가 서비스를 켤 때마다 부른다. 커밋도 부르는 쪽이 한다. XML 이 빈 행을 채우고, 대시보드 'DB 테이블'
+    이나 SQL 로 제원만 고쳐 XML 과 어긋난 행도 다시 적는다. 내보내기 · Job 공구 스냅샷 · 같은 공구 판정이 모두
+    spec_xml 을 읽으므로 옛 제원이 남아 있으면 안 된다.
 
       - tool_id 와 제원(TOOL_COLUMNS)은 읽기만 한다. 그래서 가공 이력의 공구 연결을 다시 맺지 않아도 된다.
         공구 정보가 바뀐 것이 아니므로 updated_at 도 그대로 둔다.
-      - spec_xml 이 있는 행은 건드리지 않는다. 몇 번을 불러도 결과가 같다.
+      - 맞는 행은 건드리지 않는다. 몇 번을 불러도 결과가 같다.
       - XML 로 적을 수 없는 행은 도메인만 채우고 이유를 돌려준다. 한 행 때문에 나머지가 멈추지 않는다.
       - lxml 이나 규격 파일을 쓸 수 없으면 도메인만 채운다. XML 은 다음에 다시 시도한다.
     """
+    updates, problems = _xml_updates(_tool_rows(conn))
+    if not updates:
+        return 0, problems
+    # 읽은 뒤 쓰기 전에 공구 마스터가 교체되면 옛 제원의 XML 이 새 공구에 붙는다. 고칠 것이 있을 때만 행을 잠그고
+    # 다시 읽는다.
+    updates, problems = _xml_updates(_tool_rows(conn, lock=True))
     tool = Tool.__table__
-    # 읽은 뒤 쓰기 전에 공구 마스터가 교체되면 옛 제원의 XML 이 새 공구에 붙는다. 그래서 행을 잠그고 읽는다.
-    rows = conn.execute(
-        select(tool.c.tool_id, tool.c.tool_domain, *(tool.c[name] for name in TOOL_COLUMNS))
-        .where(tool.c.spec_xml.is_(None)).order_by(tool.c.tool_id).with_for_update()).mappings().all()
-    if not rows:
-        return 0, []
-
-    problems = []
-    try:
-        from tool_xml import spec_xml_columns, tool_schema
-        tool_schema()
-    except Exception as e:
-        spec_xml_columns = None
-        problems.append((f"공구 {len(rows)}개", f"XML 을 만들 수 없습니다 ({type(e).__name__}: {e})"))
-
-    filled = 0
-    for row in rows:
-        domain = tool_domain_of(row["iso14649_class"], row["tool_domain"])
-        values = {} if domain == row["tool_domain"] else {"tool_domain": domain}
-        if spec_xml_columns:
-            try:
-                values.update(spec_xml_columns({**row, "tool_domain": domain}))
-                filled += 1
-            except ToolMasterError as e:
-                problems.append((_tool_label(row), " / ".join(e.problems)))
-        if values:
-            conn.execute(tool.update().where(tool.c.tool_id == row["tool_id"])
-                         .values(updated_at=tool.c.updated_at, **values))
-    return filled, problems
+    for tool_id, values in updates:
+        conn.execute(tool.update().where(tool.c.tool_id == tool_id).values(updated_at=tool.c.updated_at, **values))
+    return sum(1 for _tool_id, values in updates if values.get("spec_xml") or values.get("spec_xml_sha256")), problems
 
 
 # ---------------------------------------------------------------------------
@@ -475,9 +630,10 @@ def resequence_tool_ids():
         return changed
 
 
-def relink_workingsteps(db):
+def relink_workingsteps(db, only_unlinked=False):
     """
     공구 마스터를 교체한 뒤 workingstep의 공구 연결을 tool_code 기준으로 다시 맺는다.
+    only_unlinked 면 지금 연결이 없는 Workingstep만 본다 (공구를 하나 더했을 때. 이미 맺은 연결은 그대로 둔다).
     전체 교체 과정에서 tool_id가 새로 부여되므로, XML이 남긴 xml_tool_code(없으면 tool_number)로 재매칭한다.
     이번 파일에 없는 공구 번호를 호출한 Workingstep은 tool_id가 NULL로 남지만
     tool_number / xml_tool_code는 그대로 보존되므로, 나중에 그 공구를 장착 공구로 넣으면 다시 연결된다.
@@ -490,13 +646,17 @@ def relink_workingsteps(db):
     # 저장 표기를 T6 -> T06 으로 바꾸는 순간 그 비교는 전부 어긋나고, 연결이 조용히 끊겨
     # 화면에서는 공구가 '미연결' 로 보인다. 번호로 비교하면 어느 쪽이 T6 이든 T06 이든
     # 같은 공구로 이어진다 (옛 표기가 남아 있는 DB 에서도 그대로 동작한다).
-    db.execute(text("UPDATE workingstep SET tool_id = NULL"))
+    if not only_unlinked:
+        db.execute(text("UPDATE workingstep SET tool_id = NULL"))
 
     tool_by_number = index_by_number(
         db.execute(text("SELECT tool_code, tool_id FROM tool WHERE tool_code IS NOT NULL"))
     )
     linked = unlinked = 0
-    for ws in db.query(Workingstep).all():
+    steps = db.query(Workingstep)
+    if only_unlinked:
+        steps = steps.filter(Workingstep.tool_id.is_(None))
+    for ws in steps.all():
         # tool_number(정수)가 1순위, 그것이 비어 있으면 xml_tool_code 표기에서 번호를 뽑는다.
         number = ws.tool_number if ws.tool_number else tool_code_number(ws.xml_tool_code)
         tool_id = tool_by_number.get(number) if number is not None else None
@@ -509,19 +669,37 @@ def relink_workingsteps(db):
     return linked, unlinked
 
 
-def replace_tool_master(rows):
+def replace_tool_master(rows, keep_extensions=True, allow_drop_extensions=False):
     """검사를 통과한 행으로 공구 마스터를 통째로 교체한다. 통계 dict 를 돌려준다.
 
     ORM 객체가 아니라 Core INSERT 에 모든 열을 명시해 넣는다. 그래야 빈 칸이 확실히 NULL 로
     들어간다(열을 빼면 DB 가 DEFAULT 로 채운다 — 모르는 코너 R 이 0, 모르는 날 수가 1 이 된다).
+
+    keep_extensions 는 기존 공구의 확장 영역을 같은 공구인 새 행으로 옮길지다. CSV · XLSX 에는 적을 칸이 없어서
+    기본이 True 다. XML 로 올릴 때는 False 를 준다 — 파일에서 지웠으면 DB 에서도 지워야 한다. 옮길 데가 없는
+    확장 영역이 있으면 ToolMasterError 로 멈추고, allow_drop_extensions 이면 버리고 진행한다.
     """
-    # 늦게 불러온다: tool_assignment 가 이 모듈의 표기 규칙(_cell_out)을 가져다 쓴다.
+    # 늦게 불러온다: 두 모듈 모두 이 모듈의 표기 규칙(_cell_out)을 가져다 쓴다.
     from tool_assignment import relink_job_tool_assignments
+    from tool_xml import carry_over_extensions, describe_lost, extension_names
 
     db = SessionLocal()
     try:
+        kept = 0
+        if keep_extensions:
+            old_rows = _tool_rows(db.connection(), lock=True)
+            lost = carry_over_extensions(rows, old_rows)
+            if lost and not allow_drop_extensions:
+                described = [describe_lost(row) for row in lost]
+                raise ToolMasterError(
+                    f"공구 {len(lost)}개의 인서트 · 홀더 · 추천 절삭조건이 사라집니다.",
+                    described
+                    + ["CSV · XLSX 에는 이 정보를 적을 칸이 없습니다. 제원이 같은 공구에는 저절로 옮겨지지만, 위 공구는 "
+                       "새 파일에서 없어졌거나 제원이 달라졌습니다. 공구 마스터 XML 을 고쳐서 넣으면 함께 바꿀 수 있습니다."],
+                    lost=described)
+            kept = sum(1 for row in rows if extension_names(row))
         deleted = db.query(Tool).delete(synchronize_session=False)
-        db.execute(Tool.__table__.insert(), [{col: row[col] for col in TOOL_COLUMNS} for row in rows])
+        db.execute(Tool.__table__.insert(), [{col: row[col] for col in TOOL_DB_COLUMNS} for row in rows])
         linked, unlinked = relink_workingsteps(db)
         # 사람이 Job 마다 지정한 공구는 T번호가 아니라 지정할 때의 제원(스냅샷)으로 다시 찾는다.
         # 그래서 공구를 다른 포트로 옮기거나 마스터를 고쳐 올려도 그 Job 의 기록은 바뀌지 않는다.
@@ -548,8 +726,75 @@ def replace_tool_master(rows):
         "unlinked": unlinked,
         "job_linked": job_linked,
         "job_unlinked": job_unlinked,
+        "extensions_kept": kept,
         "resequenced": resequenced,
     }
+
+
+def add_tool(row):
+    """새 공구 하나를 공구 마스터의 맨 뒤에 더한다 (대시보드 '공구 추가'). ImportResult 를 돌려준다.
+
+    row 는 tool_xml.new_tool_row 나 parse_single_tool_xml 이 검사를 마친 행이다. 다른 공구와 그 연결은 건드리지
+    않는다. 연결할 공구가 없던 가공 이력과 Job 지정만 새 공구와 맞는지 다시 본다 (교체할 때와 같은 규칙).
+    """
+    from tool_assignment import relink_job_tool_assignments
+
+    db = SessionLocal()
+    try:
+        _refuse_duplicate(row, _tool_rows(db.connection(), lock=True))
+        db.execute(Tool.__table__.insert(), {col: row[col] for col in TOOL_DB_COLUMNS})
+        linked, unlinked = relink_workingsteps(db, only_unlinked=True)
+        job_linked, job_unlinked = relink_job_tool_assignments(db.connection(), only_unlinked=True)
+        db.commit()
+    except ToolMasterError as e:
+        db.rollback()
+        return _refused(e)
+    except Exception as e:
+        db.rollback()
+        print(f"    - [오류] 공구 추가 실패 (기존 공구 마스터 유지): {e}")
+        return ImportResult(ok=False, message=f"DB 에 넣지 못했습니다: {e}")
+    finally:
+        db.close()
+
+    print(f"    - 공구 추가: {row['tool_code'] or '미장착'} {row['model_code'] or ''} "
+          f"(가공 이력 {linked}건 · Job 지정 {job_linked}건 연결)")
+    return ImportResult(ok=True, message="공구를 추가했습니다.", inserted=1, mounted=1 if row["tool_code"] else 0,
+                        linked=linked, unlinked=unlinked, job_linked=job_linked, job_unlinked=job_unlinked,
+                        archived=archive_tool_master() or "", doubts=_doubts([row]))
+
+
+def _doubts(rows):
+    """규격에는 맞지만 다시 볼 칸. 예: 'T08 GBN100 corner_radius: 볼 엔드밀인데 …'"""
+    from tool_xml import doubtful_cells
+    return [f"{' '.join(filter(None, (row['tool_code'] or '미장착', row['model_code'])))} {column}: {why}"
+            for row in rows for column, why in doubtful_cells(row)]
+
+
+def _refuse_duplicate(row, tools):
+    """같은 T번호의 공구나, T번호 없이 모든 칸이 똑같은 재고가 이미 있으면 ToolMasterError."""
+    if row["tool_code"]:
+        number = tool_code_number(row["tool_code"])
+        twin = next((t for t in tools if tool_code_number(t["tool_code"]) == number), None)
+        if twin:
+            raise ToolMasterError(f"{row['tool_code']} 에는 이미 다른 공구가 있습니다.", [
+                f"tool_code: {_tool_label(twin)} 이 쓰고 있습니다. 그 자리의 공구를 바꾸려면 공구 마스터 파일을 고쳐서 "
+                "교체하세요"])
+    else:
+        # XML 에는 T번호를 포함해 모든 칸이 들어 있어서, 해시가 같으면 똑같은 재고다
+        twin = next((t for t in tools if t["spec_xml_sha256"] == row["spec_xml_sha256"]), None)
+        if twin:
+            raise ToolMasterError("모든 칸이 똑같은 재고가 이미 있습니다.", [
+                f"stock_count: {_tool_label(twin)} 과 같습니다. 수량이 늘었으면 공구 마스터 파일에서 재고를 고치세요"])
+
+
+def _refused(error):
+    """반영하지 않은 이유(ToolMasterError)를 찍고 ImportResult 로 돌려준다."""
+    print(f"    - [반영 안 함] {error.summary} 기존 공구 마스터는 그대로입니다.")
+    for problem in error.problems[:30]:
+        print(f"        · {problem}")
+    if len(error.problems) > 30:
+        print(f"        · … 외 {len(error.problems) - 30}곳")
+    return ImportResult(ok=False, message=error.summary, problems=error.problems, lost=error.lost)
 
 
 def _read_or_report(file_path):
@@ -558,61 +803,75 @@ def _read_or_report(file_path):
     try:
         return parse_tool_master(file_path), None
     except ToolMasterError as e:
-        print(f"    - [반영 안 함] {e.summary} 기존 공구 마스터는 그대로입니다.")
-        for problem in e.problems[:30]:
-            print(f"        · {problem}")
-        if len(e.problems) > 30:
-            print(f"        · … 외 {len(e.problems) - 30}곳")
-        return None, ImportResult(ok=False, message=e.summary, problems=e.problems)
+        return None, _refused(e)
     except Exception as e:
         print(f"    - [오류] 공구 마스터 파일을 읽지 못했습니다: {e}")
         return None, ImportResult(ok=False, message=f"파일을 읽지 못했습니다: {e}")
 
 
-def parse_and_insert_tools(file_path):
+def parse_and_insert_tools(file_path, allow_drop_extensions=False):
     """파일로 공구 마스터를 교체한다 (대시보드 업로드 — 사람이 고른 파일이라 항상 반영).
 
-    ImportResult 를 돌려준다. 수집기는 sync_from_watch_folder 를 쓴다.
+    CSV · XLSX 로 바꾸면 확장 영역을 잃는 공구가 있을 때는 바꾸지 않고 그 목록을 돌려준다. 잃어도 된다고 확인한
+    경우에만 allow_drop_extensions 를 준다. ImportResult 를 돌려준다. 수집기는 sync_from_watch_folder 를 쓴다.
     """
     rows, failure = _read_or_report(file_path)
     if failure:
         return failure
-    return _apply(rows)
+    if _is_xml(file_path):
+        return _apply(rows, keep_extensions=False)
+    return _apply(rows, allow_drop_extensions=True) if allow_drop_extensions else _apply(rows)
 
 
 def sync_from_watch_folder(file_path):
     """수집기용: 감시 폴더의 공구 마스터 파일을 반영하되, 반영할 이유가 없으면 건너뛴다.
 
     수집기는 기동할 때 감시 폴더의 기존 파일을 모두 다시 처리한다. 보관소 복원으로 놓인
-    '공구 마스터.csv' 가 감시 폴더에 그대로 남아 있으면, 그 뒤 대시보드에서 올린 새 공구 마스터가
+    '공구 마스터.xml' 이 감시 폴더에 그대로 남아 있으면, 그 뒤 대시보드에서 올린 새 공구 마스터가
     재시작할 때마다 옛 파일로 조용히 되돌아간다. 그래서 두 경우는 반영하지 않는다.
       - 내용이 지금 DB 와 같다            → 이미 반영됨 (재시작마다 다시 쓰지 않는다)
       - 내용이 다른데 마지막으로 반영된 보관본보다 오래된 파일이다 → 되돌림 방지, 경고만
     DB 를 초기화한 뒤 복원하면 DB 가 비어 있고 파일은 보관본보다 오래되지 않으므로 다시 채워진다.
+
+    XML 이면 21개 열뿐 아니라 공구마다 spec_xml 의 해시까지 같아야 같은 내용이다. 확장 영역만 고친 파일도 있기
+    때문이다. CSV · XLSX 에는 확장 영역이 없으므로 21개 열만 본다.
     """
     rows, failure = _read_or_report(file_path)
     if failure:
         return failure
-    if rows_to_csv(rows) == export_tool_master_csv():
+    if rows_to_csv(rows) == export_tool_master_csv() and (
+            not _is_xml(file_path) or [row["spec_xml_sha256"] for row in rows] == _spec_xml_hashes()):
         print("    - 지금 공구 마스터와 내용이 같아 건너뜁니다.")
         return ImportResult(ok=True, message="이미 반영된 내용입니다.")
-    vault_copy = get_vault_path(TOOL_MASTER_VAULT_FILENAME)
+    vault_copy = get_vault_path(TOOL_MASTER_XML_VAULT_FILENAME)
+    if not os.path.exists(vault_copy):
+        vault_copy = get_vault_path(TOOL_MASTER_VAULT_FILENAME)
     if os.path.exists(vault_copy) and os.path.getmtime(vault_copy) > os.path.getmtime(file_path):
         print(f"    - [반영 안 함] 마지막으로 반영된 공구 마스터({vault_copy})보다 오래된 파일입니다. "
               f"이 파일로 바꾸려면 대시보드 '공구 마스터' 화면에서 올리세요.")
         return ImportResult(ok=False, message="마지막으로 반영된 공구 마스터보다 오래된 파일입니다.")
-    return _apply(rows)
+    return _apply(rows, keep_extensions=False) if _is_xml(file_path) else _apply(rows)
 
 
-def _apply(rows):
+def _spec_xml_hashes():
+    """DB 에 있는 공구의 spec_xml 해시 (tool_id 순서)."""
+    tool = Tool.__table__
+    with engine.connect() as conn:
+        return list(conn.execute(select(tool.c.spec_xml_sha256).order_by(tool.c.tool_id)).scalars())
+
+
+def _apply(rows, **options):
+    """공구 마스터를 교체하고 보관한다. options 는 replace_tool_master 의 것이다."""
     try:
-        stats = replace_tool_master(rows)
+        stats = replace_tool_master(rows, **options)
+    except ToolMasterError as e:
+        return _refused(e)
     except Exception as e:
         print(f"    - [오류] 공구 DB 교체 실패 (기존 공구 마스터 유지): {e}")
         return ImportResult(ok=False, message=f"DB 교체에 실패했습니다: {e}")
 
     result = ImportResult(ok=True, message="공구 마스터를 교체했습니다.",
-                          archived=archive_tool_master() or "", **stats)
+                          archived=archive_tool_master() or "", doubts=_doubts(rows), **stats)
     print(f"    - 공구 마스터 교체 완료: {result.inserted}건 (장착 {result.mounted} · "
           f"미장착 {result.unmounted}), 기존 {result.deleted}건 삭제")
     print(f"    - Workingstep 공구 재연결: 연결 {result.linked}건 / 미연결 {result.unlinked}건"
@@ -620,6 +879,8 @@ def _apply(rows):
     if result.job_linked or result.job_unlinked:
         print(f"    - Job 별 지정 공구 재연결: 연결 {result.job_linked}건 / 미연결 {result.job_unlinked}건"
               f"(새 마스터에 같은 제원의 공구가 없어 지정 당시 스냅샷으로만 남음)")
+    if result.extensions_kept:
+        print(f"    - 인서트 · 홀더 · 추천 절삭조건을 물려받은 공구: {result.extensions_kept}개")
     if result.archived:
         print(f"    - 보관: {result.archived}")
     print("")

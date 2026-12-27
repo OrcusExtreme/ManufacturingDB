@@ -10,12 +10,12 @@ backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.append(backend_dir)
 
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 from sqlalchemy import text
 from DB.database import get_db
-from DB.models import Workingstep, WorkplanFileArchive
-from job_manager import get_or_create_job, adopt_workplan_identity
-from file_archive import get_or_create_workplan_archive
+from DB.models import Workingstep, Workplan, WorkplanFileArchive
+from job_manager import attach_job_nc, get_or_create_job, is_protected_plan, link_job_nc, lock_part
 from vault_manager import archive_file
 from tool_codes import format_tool_code, index_by_number, tool_code_number
 from parsers import nc_geometry
@@ -690,10 +690,11 @@ def _resolve_nc_source(db, workplan_id, nc_file_path, nc_content):
     if archive and archive.nc_raw_path:
         # 저장된 경로는 RAW_DATA_ROOT 기준 상대경로라 그대로 열 수 없다.
         # (get_abs_raw_data_path 는 절대경로가 들어와도 그대로 돌려주므로 옛 데이터도 안전하다)
-        from vault_manager import get_abs_raw_data_path
-        abs_nc = get_abs_raw_data_path(archive.nc_raw_path)
-        if abs_nc and os.path.exists(abs_nc):
-            return abs_nc
+        # 원본이 지워졌으면 보관소의 같은 자리를 본다 (15MB 가 넘는 NC 는 DB 에 내용이 없다).
+        from vault_manager import get_abs_raw_data_path, get_abs_vault_path
+        for abs_nc in (get_abs_raw_data_path(archive.nc_raw_path), get_abs_vault_path(archive.nc_raw_path)):
+            if abs_nc and os.path.exists(abs_nc):
+                return abs_nc
     return None
 
 
@@ -859,12 +860,16 @@ def sync_workplan_nc_cutting_conditions(db: Session, workplan_id, nc_file_path: 
     - 다르면 지우고 NC 기준으로 다시 만든다. 예전 규칙으로 공구당 한 행씩 만든 스텝, 같은 S·F 패스를
       모두 합친 스텝(V3.3.0 까지), XML 의 ToolNumbers 로 만든 스텝이 여기서 지금 규칙의 스텝으로 바뀐다.
     - NC 를 찾지 못했거나 절삭 블록이 하나도 없으면 아무것도 바꾸지 않고 False 를 돌려준다.
+    - 공정계획 XML 로 만든 Workplan 은 계획이 기준이라 건드리지 않고 False 를 돌려준다.
 
     commit=False 는 호출한 쪽(xml_parser)이 트랜잭션을 쥐고 있을 때 쓴다. flush 까지만 하고,
     DB 오류는 그대로 올려 보내 호출한 쪽이 전체를 rollback 하게 한다. (예전에는 이 함수가
     도중에 commit/rollback 해서 xml_parser 가 아직 커밋하지 않은 Part·Workplan 까지 같이
     확정하거나 날렸다.)
     """
+    if is_protected_plan(db.query(Workplan).filter(Workplan.workplan_id == workplan_id).first()):
+        print(f"[NC Sync] Workplan {workplan_id} 는 STEP-NC XML 기준이므로 NC 재구성을 건너뜁니다.")
+        return False
     try:
         source = _resolve_nc_source(db, workplan_id, nc_file_path, nc_content)
         parsed_steps = (parse_nc_cutting_conditions(source, tools=tool_specs_for_workplan(db, workplan_id),
@@ -914,88 +919,57 @@ def parse_nc(file_path, job_id_str=None):
 
     db = next(get_db())
     try:
-        # get_or_create_job은 필요시 Part, Workplan, Job을 모두 생성합니다.
-        job = get_or_create_job(db, job_id_str)
-        if not job:
-            print(f"[NC Parser] Job 생성 실패: {job_id_str}")
-            return False
-
-        # 해당 Job의 Workplan에 nc_file_path 업데이트
-        from vault_manager import get_rel_raw_data_path
-        if job.workplan:
-            nc_rel_for_workplan = get_rel_raw_data_path(file_path)
-
-            # 프로그램 코드를 아직 모르면 NC 첫머리의 이름(<O1110.NC>)을 임시로 쓴다.
-            # 최종 근거는 TDMS 의 CNC-ProgramName 이다 (tdms_visualizer 가 가공 구간에서 읽어 맞춘다).
-            # 예전에는 'UNKNOWN' 과 비교했는데 임시 Workplan 의 값은 'Unknown' 이라 한 번도 실행되지
-            # 않았다. 또 파일명을 쓰면 장비가 붙인 이름이 50자를 넘어 저장이 실패할 수 있었다
-            # ('DNM200__O1110.NC__PROBE START__261111185522_O1110.NC' 는 52자).
-            fallback_program = None
-            if not job.workplan.program_code or job.workplan.program_code.lower() == "unknown":
-                fallback_program = (nc_program_name(file_path)
-                                    or os.path.splitext(os.path.basename(file_path))[0])[:50]
-
-            prev_workplan_id = job.workplan_id
-            adopt_workplan_identity(db, job, program_code=fallback_program,
-                                    nc_file_path=nc_rel_for_workplan)
-            # 경로는 아래 workplan_file_archive 기록부에서 한 번만 쓴다.
-            # (예전에는 workplan.nc_file_path 에도 같은 값을 또 적었다)
-
-            # NC 파일 바이너리 데이터 읽기 및 저장
-            nc_binary_data = None
-            if os.path.exists(file_path):
-                with open(file_path, 'rb') as f:
-                    nc_data = f.read()
-                    if len(nc_data) <= 15 * 1024 * 1024:
-                        nc_binary_data = nc_data
-                    else:
-                        print(f"    - [알림] NC 파일이 15MB를 초과하여 DB 내부 저장을 생략합니다.")
-
-            # XML 이 NC 보다 먼저 처리되면 Workplan 의 nc_hash 가 'NOHASH' 로 남는다.
-            # 이제 NC 내용을 알게 됐으므로 여기서 채워 넣는다. 그러지 않으면 나중에 같은 부품·
-            # 프로그램의 XML 이 다시 들어올 때 해시가 다르다고 판단해 Workplan 이 하나 더 생기고,
-            # 먼저 만든 쪽이 아무 Job 도 참조하지 않는 고아로 남는다.
-            if nc_binary_data and job.workplan.nc_hash in (None, "NOHASH"):
-                import hashlib
-                real_hash = hashlib.md5(nc_binary_data).hexdigest()[:8]
-                # 그냥 대입하면 같은 부품·프로그램의 Workplan 이 이미 있을 때
-                # uq_workplan_identity 에 걸려 트랜잭션 전체가 rollback 된다.
-                # adopt_workplan_identity 가 충돌 시 기존 Workplan 으로 Job 을 옮겨 준다.
-                adopt_workplan_identity(db, job, nc_hash=real_hash,
-                                        nc_file_path=nc_rel_for_workplan)
-                print(f"    - [NC Parser] Workplan {job.workplan_id} 의 NC 해시를 채웠습니다: {real_hash}")
-
-            from integrity import sha256_bytes
-            nc_sha256 = sha256_bytes(nc_binary_data) if nc_binary_data else None
-
-            # 경로는 반드시 RAW_DATA_ROOT 기준 상대경로로 저장한다.
-            # 예전에는 이 컬럼만 절대경로였는데, 그러면 프로젝트 폴더를 옮기거나 다른 PC 에서
-            # 같은 DB 를 열었을 때 이 한 칸만 깨진다 (다른 경로 컬럼은 전부 상대경로다).
-            nc_rel_path = get_rel_raw_data_path(file_path)
-
-            wp_archive = get_or_create_workplan_archive(db, job.workplan_id)
-            wp_archive.nc_raw_path = nc_rel_path
-            wp_archive.nc_file_content = nc_binary_data
-            wp_archive.nc_file_sha256 = nc_sha256
-
-            # 보관소 사본도 여기서 남긴다. 예전에는 xml_parser 가 Workplan 을 새로 만들 때만
-            # 넣어서, NC 가 먼저 도착하면 보관소에 NC 가 없는 Job 이 생겼다.
-            archive_file(file_path)
-
-            db.commit()
-
-            # NC 가공 조건 (feed_rate, spindle_speed) 파싱 및 Workingstep 동기화
-            sync_workplan_nc_cutting_conditions(db, job.workplan_id, nc_file_path=file_path)
-
-            print(f"[NC Parser] NC 파일 파싱 및 가공조건 반영 완료 (Job PK: {job.job_id}): {file_path}")
-            return True
-        else:
-            print(f"[NC Parser] Workplan이 존재하지 않습니다. (Job PK: {job.job_id})")
-            return False
-
+        # 보관소 사본은 기준 NC 가 아니어도, DB 에 적지 못해도 남긴다.
+        archive_file(file_path)
+        try:
+            return _register_nc(db, file_path, job_id_str)
+        except (IntegrityError, OperationalError):
+            # TDMS 변환 프로세스가 같은 순간에 이 Job 의 Workplan 을 바꾸고 있었다 (변환이 끝날 때도 기준 NC 를 다시 고른다).
+            # 바뀐 상태를 다시 읽어 한 번 더 한다.
+            db.rollback()
+            return _register_nc(db, file_path, job_id_str)
     except Exception as e:
         print(f"[NC Parser] 데이터베이스 처리 중 에러 발생: {e}")
         db.rollback()
         return False
     finally:
         db.close()
+
+
+def _register_nc(db, file_path, job_id_str):
+    """NC 파일 하나를 그 폴더의 Job 에 반영하고 커밋한다. Workplan 의 신원 · NC 원본 · 워킹스텝은 Job 의 기준 NC 하나로 정한다."""
+    # get_or_create_job은 필요시 Part, Workplan, Job을 모두 생성합니다.
+    job = get_or_create_job(db, job_id_str)
+    if not job:
+        print(f"[NC Parser] Job 생성 실패: {job_id_str}")
+        return False
+
+    if job.workplan is None:
+        print(f"[NC Parser] Workplan이 존재하지 않습니다. (Job PK: {job.job_id})")
+        return False
+    part_code = job.workplan.part_code
+    lock_part(db, part_code)
+
+    if is_protected_plan(job.workplan):
+        # 공정계획에 연결된 Job: NC 는 첨부물이다. 계획의 신원 · 워킹스텝을 바꾸지 않고 NC Workplan 도 만들지 않는다
+        attach_job_nc(db, job)
+        db.commit()
+        name = nc_program_name(file_path)
+        from tdms_alignment import same_program
+        if same_program(name, job.workplan.program_code) is False:
+            print(f"    - [확인 필요] NC 의 프로그램({name})이 공정계획의 프로그램({job.workplan.program_code})과 다릅니다.")
+        print(f"[NC Parser] 공정계획에 연결된 Job 이라 워킹스텝은 계획을 따릅니다 (Job PK: {job.job_id}): {file_path}")
+        return True
+
+    basis, _ = link_job_nc(db, job, file_path)      # 지금 온 파일이 기준이 아닐 수 있다
+    lock_part(db, part_code)        # NC 의 연결을 먼저 커밋한다. 워킹스텝을 만들지 못해도 NC 는 남는다
+    # 다시 잠그는 사이에 TDMS 변환이 기준 NC 를 바꿨을 수 있다. basis 가 아니라 지금 Workplan 에 적힌 NC 로 맞춘다
+    sync_workplan_nc_cutting_conditions(db, job.workplan_id, commit=False)
+    db.commit()
+
+    if os.path.basename(basis) == os.path.basename(file_path):
+        print(f"[NC Parser] NC 파일 파싱 및 가공조건 반영 완료 (Job PK: {job.job_id}): {file_path}")
+    else:
+        print(f"[NC Parser] 이 Job 의 기준 NC 는 {os.path.basename(basis)} (프로그램 {job.workplan.program_code})입니다. "
+              f"{os.path.basename(file_path)} 는 보관만 합니다 (Job PK: {job.job_id}).")
+    return True

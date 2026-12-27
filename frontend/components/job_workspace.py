@@ -92,6 +92,11 @@ def _program_mismatch_note(window):
     """NC 파일의 프로그램과 TDMS 에서 실제로 깎은 프로그램이 다르면 경고 문구. 같거나 모르면 None."""
     if not window or not window.get("program_mismatch"):
         return None
+    from tdms_alignment import same_program
+    if same_program(window.get("plan_program"), window.get("program_name")) is False:
+        return (f"공정계획의 프로그램(`{window.get('plan_program')}`)과 TDMS 에서 가공한 프로그램"
+                f"(`{window.get('program_name')}`)이 다릅니다. 이 Job 폴더의 `XML/` 에 다른 가공의 공정계획을 "
+                "넣었는지 확인하세요.")
     basis = ("NC 블록이 맞아 절삭 이동거리는 NC 로 계산했습니다." if window.get("method") == "nc_block"
              else "NC 블록이 맞지 않아 절삭 이동거리는 TDMS 실측값으로 계산했습니다.")
     return (f"NC 파일의 프로그램(`{window.get('nc_program')}`)과 TDMS 에서 가공한 프로그램"

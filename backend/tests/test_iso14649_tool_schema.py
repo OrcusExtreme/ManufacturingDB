@@ -5,8 +5,8 @@ docs/iso14649_milling_xml_guideline.md P1 의 완료 기준을 시험으로 고�
   - 값의 길이 · 자릿수 · 허용 값이 CSV 검사(tool_inserter)와 같다
   - docs/tool_iso14649.csv 50행이 CSV -> XML -> CSV 에서 바이트 하나 안 바뀐다
 
-공구를 XML 로 적는 쪽은 실제 코드(tool_xml.tool_dict_to_xml_element)를 그대로 쓴다. XML 을 읽는 쪽은 아직 없어서
-(P3) 가이드라인의 매핑표를 옮긴 짧은 함수(element_to_tool)로 규격이 값을 다 담을 수 있는지를 본다.
+공구를 XML 로 적고 읽는 쪽은 실제 코드(tool_xml)를 그대로 쓴다. 틀린 파일을 거르는 문장과 확장 영역은
+test_tool_xml.py 가 본다.
 
 실제 MySQL 은 쓰지 않는다.
 """
@@ -27,7 +27,7 @@ if backend_dir not in sys.path:
 from tool_inserter import (_DECIMAL_COLUMNS, _INTEGER_COLUMNS, _STRING_LIMITS, _TOOL_MASTER_NAME_HINTS,
                            ALLOWED_CLASSES, HAND_OF_CUT_VALUES, TOOL_COLUMNS, _normalize_row,
                            is_tool_master_file, parse_tool_master, rows_to_csv)
-from tool_xml import tool_dict_to_xml_element
+from tool_xml import export_tool_catalog_xml, parse_tool_catalog_xml, read_tool_cells, tool_dict_to_xml_element
 from xml_safe import safe_xml_parser
 
 PROJECT = os.path.dirname(backend_dir)
@@ -109,38 +109,15 @@ def _with_cell(tag, cell, text=None):
     return tool
 
 
-# ---------------------------------------------------------------------------
-# 매핑표를 옮긴 변환 (P1.4 "공구 XML <-> tool 테이블 1:1 매핑 규칙")
-# ---------------------------------------------------------------------------
 def tool_tag(row):
     return tool_dict_to_xml_element(row).tag
 
 
-def element_to_tool(tool):
-    """태그 -> 21개 열. 값은 CSV 와 같은 검사(_normalize_row)를 거친다."""
-    cells = {} if tool.tag in UNCLASSIFIED else {"iso14649_class": tool.tag.upper()}
-    for group, columns in GROUPS.items():
-        for column in columns:
-            text = tool.findtext(f"{group}/{column}")
-            if text is not None:
-                cells[column] = text.strip()
-    if "coolant_through" in cells:
-        cells["coolant_through"] = "1" if cells["coolant_through"] in ("true", "1") else "0"
-    row, problems = _normalize_row(cells)
-    assert not problems, problems
-    return row
-
-
-def catalog(rows):
-    root = etree.Element("tool_catalog", schema_version="1.0", standard="ISO-14649-111")
-    root.extend(tool_dict_to_xml_element(r) for r in rows)
-    return etree.tostring(root, encoding="UTF-8", xml_declaration=True, pretty_print=True)
-
-
-def read_catalog(data):
-    root = etree.fromstring(data, safe_xml_parser())
-    assert not _errors(root)
-    return [element_to_tool(t) for t in root.iterchildren(etree.Element)]
+def round_trip(rows):
+    """행 목록 -> <tool_catalog> 파일 -> 행 목록 (CSV 21개 열만)."""
+    data = export_tool_catalog_xml(rows)
+    assert not _errors(etree.fromstring(data, safe_xml_parser()))
+    return [{column: row[column] for column in TOOL_COLUMNS} for row in parse_tool_catalog_xml(data)]
 
 
 # ---------------------------------------------------------------------------
@@ -152,14 +129,12 @@ def _schema_files():
 
 
 def test_the_planned_files_exist():
-    """P1.2 의 신규 파일 목록."""
+    """P1.2 의 신규 파일 목록. 빈 템플릿은 공구 분류 29종과 분류가 없는 재고 2종에 하나씩 있다."""
     assert _schema_files() == sorted(
         ["iso14649_tool_v1.xsd", "iso14649_milling_plan_v1.xsd",
          "examples/tool_catalog_milling_sample.xml", "examples/milling_plan_O0911_sample.xml"]
         + [f"templates/{name}.xml" for name in (
-            "endmill", "ballnose_endmill", "bullnose_endmill", "facemill", "shouldermill", "twist_drill",
-            "spade_drill", "rotating_boring_cutting_tool", "touch_probe", "reference_tool", "cutting_component",
-            "unknown_tool")])
+            *(cls.lower() for cls in ALLOWED_CLASSES), "cutting_component", "unknown_tool")])
 
 
 @pytest.mark.parametrize("name", _schema_files())
@@ -425,11 +400,11 @@ def test_tool_master_csv_survives_xml_byte_for_byte():
         original = f.read()
     rows = parse_tool_master(TOOL_CSV)
     assert len(rows) == 50 and rows_to_csv(rows) == original
-    exported = catalog(rows)
-    returned = read_catalog(exported)
-    assert returned == rows
+    exported = export_tool_catalog_xml(rows)
+    returned = parse_tool_catalog_xml(exported)
+    assert returned == rows                                                      # spec_xml 과 해시까지 같다
     assert rows_to_csv(returned) == original
-    assert catalog(returned) == exported                                         # XML 도 다시 내보내면 같은 바이트다
+    assert export_tool_catalog_xml(returned) == exported                         # XML 도 다시 내보내면 같은 바이트다
 
 
 def test_rows_without_a_class_choose_their_tag_by_the_filled_cells():
@@ -461,14 +436,14 @@ def test_every_allowed_cell_survives_with_extreme_values(tag):
                            "memo": "첫 줄\n  둘째 줄 <b>&amp;</b>\r\n셋째 줄"}[column]
     if tag == "unknown_tool":
         assert tool_tag(row) == "unknown_tool"
-    assert read_catalog(catalog([row])) == [row]
+    assert round_trip([row]) == [row]
 
 
 def test_blank_and_zero_stay_different():
-    """프로브: 빈칸은 빈칸으로, 0 은 0 으로 돌아온다 (기본값을 채워 넣지 않는다)."""
+    """미장착 프로브: 빈칸은 빈칸으로, 0 은 0 으로 돌아온다 (기본값을 채워 넣지 않는다)."""
     blank = {**dict.fromkeys(TOOL_COLUMNS), "iso14649_class": "TOUCH_PROBE", "cutter_diameter": Decimal("6")}
     zero = {**blank, "hand_of_cut": "NEUTRAL", "number_of_teeth": 0, "coolant_through": False, "stock_count": 0}
-    assert read_catalog(catalog([blank, zero])) == [blank, zero]
+    assert round_trip([blank, zero]) == [blank, zero]
 
 
 # ---------------------------------------------------------------------------
@@ -503,7 +478,8 @@ def test_template_is_rejected_blank_and_accepted_when_filled(name):
     assert _errors(root), "빈 숫자 칸이 남은 템플릿이 그대로 올라가면 안 된다"
     _fill(root)
     assert not _errors(root)
-    row = element_to_tool(root)                                                   # CSV 검사도 통과한다 (장착 필수값 포함)
+    row, problems = _normalize_row(read_tool_cells(root))
+    assert not problems                                                           # CSV 검사도 통과한다 (장착 필수값 포함)
     assert {c for c, v in row.items() if v is not None} >= {c for c in GROUP_OF if c not in FORBIDDEN[root.tag]}
 
 
@@ -541,8 +517,9 @@ def test_catalog_sample_is_valid_and_shows_each_kind():
 
 
 def test_catalog_sample_passes_the_csv_rules(tmp_path):
-    """예제의 공구는 지금 CSV 업로드 검사(장착 필수값 · T번호 중복 등)를 그대로 통과한다."""
-    rows = [element_to_tool(t) for t in _sample().iterchildren(etree.Element)]
+    """예제를 CSV 로 바꾼 파일도 업로드 검사(장착 필수값 · T번호 중복 등)를 그대로 통과한다."""
+    rows = parse_tool_catalog_xml(CATALOG_SAMPLE)
     path = tmp_path / "sample.csv"
     path.write_bytes(rows_to_csv(rows))
-    assert parse_tool_master(str(path)) == rows
+    for read, row in zip(parse_tool_master(str(path)), rows, strict=True):
+        assert {c: read[c] for c in TOOL_COLUMNS} == {c: row[c] for c in TOOL_COLUMNS}

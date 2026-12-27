@@ -18,6 +18,7 @@
   - operation_type 은 이제 NC 가 정하는 ISO 14649 공정이라 사람이 적은 값을 덮어쓴다 (NC 가 정하지 못한
     행만 남긴다). 바뀌는 값은 미리보기에 나오고 바꾸기 전 행은 백업에 남는다.
 NC 원본(DB 아카이브 -> 원본 경로)을 찾지 못한 Workplan(XML ToolNumbers 로 만든 스텝 등)은 건드리지 않는다.
+공정계획 XML 로 만든 Workplan(plan_source='STEPNC_XML')도 계획이 기준이라 건드리지 않는다.
 """
 import argparse
 import json
@@ -32,6 +33,7 @@ if BACKEND_DIR not in sys.path:
 
 from DB.database import SessionLocal  # noqa: E402
 from DB.models import Job, Workingstep, Workplan  # noqa: E402
+from job_manager import is_protected_plan  # noqa: E402
 from parsers import nc_parser  # noqa: E402
 from parsers.nc_geometry import feature_size_text  # noqa: E402
 from parsers.nc_parser import STEP_VALUE_FIELDS, step_lines_text  # noqa: E402
@@ -53,6 +55,7 @@ UPDATE = "update"       # 행은 두고 값만 고친다
 SAME = "same"           # 이미 지금 규칙과 같다
 NO_NC = "no_nc"         # NC 원본을 찾지 못했다 (그대로 둔다)
 NO_CUT = "no_cut"       # NC 에 절삭 블록이 없다 (그대로 둔다)
+STEPNC_XML = "stepnc_xml"   # 공정계획 XML 로 만든 계획이다 (그대로 둔다)
 
 
 def _same_value(old, new):
@@ -82,6 +85,8 @@ def plan(db, workplan_id):
     existing = (db.query(Workingstep).filter(Workingstep.workplan_id == workplan_id)
                 .order_by(Workingstep.step_order, Workingstep.step_id).all())
     stock = nc_parser.stock_for_workplan(db, workplan_id)
+    if is_protected_plan(db.query(Workplan).filter(Workplan.workplan_id == workplan_id).first()):
+        return existing, [], STEPNC_XML, stock
     source = nc_parser._resolve_nc_source(db, workplan_id, None, None)
     if not source:
         return existing, [], NO_NC, stock
@@ -140,6 +145,9 @@ def step_line(order, tool_code, values):
 def print_plan(workplan, jobs, existing, parsed, verdict, stock=None):
     job_text = ", ".join(str(j) for j in jobs) or "없음"
     print(f"\n=== Workplan {workplan.workplan_id} · {workplan.program_code} · Job {job_text} ===")
+    if verdict == STEPNC_XML:
+        print(f"  그대로 둠: STEP-NC XML 기준 (유지, 지금 {len(existing)}행)")
+        return
     if stock:
         print(f"  소재 {stock['x']:g} × {stock['y']:g} × {stock['z']:g} mm (원점 {stock['origin']})")
     elif verdict not in (NO_NC, NO_CUT):
@@ -217,7 +225,7 @@ def main(argv=None):
         db.close()
 
     labels = {REBUILD: "다시 나눔", UPDATE: "값만 고침", SAME: "그대로", NO_NC: "NC 없음",
-              NO_CUT: "절삭 없음", "error": "오류"}
+              NO_CUT: "절삭 없음", STEPNC_XML: "STEP-NC XML 기준 (유지)", "error": "오류"}
     print("\n[요약] " + " · ".join(f"{labels[k]} {v}" for k, v in verdicts.items()) if verdicts
           else "\n[요약] Workplan 이 없습니다.")
     if args.apply and backup:

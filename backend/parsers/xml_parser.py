@@ -1,7 +1,4 @@
 import os
-import re
-import hashlib
-import xml.etree.ElementTree as ET
 from sqlalchemy import text
 import job_layout
 from DB.database import SessionLocal
@@ -12,12 +9,12 @@ from vault_manager import archive_file, get_rel_raw_data_path
 from file_archive import get_or_create_workplan_archive
 from integrity import sha256_bytes
 from tool_codes import format_tool_code, index_by_number, tool_number_from_label
-from job_manager import (UNKNOWN_MATERIAL, canonical_material, discard_orphan_workplan,
-                         ensure_env_memo, material_is_known,
-                         _same_part_scope as job_manager_same_part)
-
-# 'O1110_old.nc' · 'backup_O1110.nc' · 'O1110(OLD).nc' 는 걸리고 'Mold.nc' · 'Holder.nc' 는 안 걸린다.
-_STALE_NC_NAME_RE = re.compile(r'(?<![a-z])(backup|old)(?![a-z])', re.IGNORECASE)
+from job_manager import (NC_BLOB_LIMIT, UNKNOWN_MATERIAL, canonical_material, ensure_env_memo, find_folder_job,
+                         is_protected_plan, is_shared, is_stale_nc, lock_part, material_is_known, nc_content_hash,
+                         rank_nc_files, settle_left_workplan, tdms_program)
+from parsers.stepnc_xml_parser import (STEPNC_FOREIGN, STEPNC_PLAN, TOOL_MASTER, StepNcPlanError, detect_xml_kind,
+                                       parse_stepnc_xml, read_plan)
+from xml_safe import read_machine_xml
 
 
 def safe_float(val, default=0.0):
@@ -32,26 +29,10 @@ def safe_int(val, default=0):
     except (ValueError, TypeError):
         return default
 
-def _find_folder_job(db, job_id):
-    """폴더 식별자('Project/Part/N')의 Job. 없으면 None.
-
-    source_folder 가 1순위. 폴더 번호를 PK 로 해석하는 것은 보조 수단이고, 같은 프로젝트·부품일 때만
-    인정한다. 폴더 번호는 부품마다 1부터 다시 매겨지므로 무조건 PK 로 집으면 서로 다른 부품이
-    한 Job 으로 합쳐진다.
-    """
-    folder_parts = job_id.replace('\\', '/').split('/')
-    existing_job = db.query(Job).filter(Job.source_folder == job_id).first()
-    if existing_job is None and folder_parts and folder_parts[-1].isdigit():
-        cand = db.query(Job).filter(Job.job_id == int(folder_parts[-1])).first()
-        if cand is not None and job_manager_same_part(cand.source_folder, folder_parts):
-            existing_job = cand
-    return existing_job
-
-
-def _upsert_workplan(db, part_code, program_code, nc_hash, nc_file_path, nc_binary_data):
+def _upsert_workplan(db, part_code, program_code, nc_hash, nc_file_path, nc_binary_data, job=None):
     """(부품, 프로그램, NC 해시) 의 Workplan 을 찾거나 만든다. (Workplan, 새로 만들었는지).
 
-    이름만 같고 내용이 다른 NC 파일은 해시로 구분한다.
+    이름만 같고 내용이 다른 NC 파일은 해시로 구분한다. job 은 이 XML 의 Job 이다 (처음 보는 폴더면 None).
     """
     workplan = db.query(Workplan).filter(
         Workplan.part_code == part_code,
@@ -64,11 +45,14 @@ def _upsert_workplan(db, part_code, program_code, nc_hash, nc_file_path, nc_bina
         # 그 상태에서 NC 가 들어와 해시를 알게 됐다고 새 Workplan 을 만들면, 앞서 만든 행과
         # 거기 달린 Workingstep 이 아무 Job 도 참조하지 않는 고아로 남는다.
         # 같은 부품·프로그램의 NOHASH 행이 있으면 새로 만들지 말고 그 행의 해시를 채워 재사용한다.
+        # 다른 Job 이 함께 쓰는 행이면 두고 새로 만든다. 그 Job 의 NC 는 이름만 같고 내용이 다를 수 있다.
         workplan = db.query(Workplan).filter(
             Workplan.part_code == part_code,
             Workplan.program_code == program_code,
             Workplan.nc_hash == "NOHASH",
         ).first()
+        if workplan and is_shared(db, workplan.workplan_id, job):
+            workplan = None
         if workplan:
             workplan.nc_hash = nc_hash
             if nc_file_path:
@@ -89,7 +73,7 @@ def _upsert_workplan(db, part_code, program_code, nc_hash, nc_file_path, nc_bina
     nc_binary_data_to_save = None
     if nc_file_path:
         archive_file(nc_file_path)
-        if nc_binary_data and len(nc_binary_data) <= 15 * 1024 * 1024:
+        if nc_binary_data and len(nc_binary_data) <= NC_BLOB_LIMIT:
             nc_binary_data_to_save = nc_binary_data
         elif nc_binary_data:
             print(f"    - [알림] NC 파일이 15MB를 초과하여 DB 내부 저장을 생략합니다.")
@@ -108,39 +92,38 @@ def parse_xml(file_path, job_id):
     """
     XML 파일을 파싱하여 DB에 저장하는 모듈
     (ISO14649 Part -> Workplan -> Workingstep 구조 반영)
+
+    Job 폴더의 XML/ 에는 장비 XML(<WorkModel>)과 공정계획 XML(<step_nc_plan>)이 함께 들어온다. 공정계획은
+    stepnc_xml_parser 로 넘기고, 여기서는 장비 XML 만 읽는다.
     """
     print(f"  -> [XML Parser] 파일: {os.path.basename(file_path)} / Folder ID: {job_id}")
+
+    kind = detect_xml_kind(file_path)
+    if kind == TOOL_MASTER:
+        # 여기서 반영하면 파일 하나를 잘못 넣은 것으로 공구 목록 전체가 바뀐다
+        print("    - [경고] Job 폴더에 들어온 공구 XML 이라 반영하지 않습니다. 공구 마스터는 대시보드의 '공구 마스터' "
+              "화면에서 올리거나 감시 폴더 바로 아래에 놓아 주세요.")
+        return
+    if kind == STEPNC_FOREIGN:
+        try:
+            read_plan(file_path)
+        except StepNcPlanError as e:
+            print(f"    - [오류] 공정계획을 넣지 않았습니다. {e.summary}")
+        return
     
     db = SessionLocal()
     try:
+        if kind == STEPNC_PLAN:
+            parse_stepnc_xml(file_path, job_id=job_id, db=db)
+            return
+
         # XML 파싱
-        tree = ET.parse(file_path)
-        root = tree.getroot()
+        root = read_machine_xml(file_path)
         
         # 최상위 태그가 WorkModel이 아니면 무시
         if root.tag != 'WorkModel':
             print(f"    - [스킵] 메인 가공 데이터(WorkModel)가 아닙니다. (태그: {root.tag})")
             return
-            
-        # 같은 Job 폴더의 NC 파일 찾기 (계층형 구조로 인해 1:1 매칭됨).
-        # XML 은 XML/ 하위에, NC 는 NC/ 하위에 있으므로 Job 폴더까지 올라가서 찾는다.
-        job_dir = job_layout.job_dir_of(file_path)
-        nc_files = job_layout.find_files(job_dir, job_layout.NC_DIR, ('.nc',))
-
-        # 백업·이전 판 NC 는 매핑하지 않는다. 판정은 파일 이름에서만, 단어 단위로 한다.
-        # 예전에는 전체 경로에 부분 문자열로 검사해서 'Mold' · 'Holder' 처럼 폴더 이름에
-        # old 가 들어간 Job 은 NC 를 통째로 놓쳤다 (해시 NOHASH, 워킹스텝은 XML 공구 목록으로만).
-        valid_nc_files = [f for f in nc_files
-                          if not _STALE_NC_NAME_RE.search(os.path.basename(f))]
-        nc_file_path = valid_nc_files[0] if valid_nc_files else None
-        
-        nc_hash = "NOHASH"
-        nc_binary_data = None
-        if nc_file_path and os.path.exists(nc_file_path):
-            with open(nc_file_path, 'rb') as f:
-                nc_binary_data = f.read()
-                # NC 파일 내부 텍스트(바이너리) 기반 고유 해시 추출 (동명이인 파일 식별)
-                nc_hash = hashlib.md5(nc_binary_data).hexdigest()[:8]
             
         # 0. 계층형 폴더 구조(Project/Part/JobID)에서 Project, Part 명칭 강제 추출
         # (XML 내부 데이터가 부정확한 경우가 많으므로 사용자가 의도한 폴더 구조를 우선시함)
@@ -152,6 +135,27 @@ def parse_xml(file_path, job_id):
             project_code_from_path = root.findtext('ProjectCode') or 'Unknown'
             part_code_from_path = root.findtext('PartCode') or 'Unknown'
 
+        lock_part(db, part_name=part_code_from_path)
+
+        # 이 폴더의 Job 과 프로그램 이름. NC 를 고를 때 TDMS 에 기록된 가공 프로그램이 XML 의 ProgramCode 보다 먼저다.
+        existing_job = find_folder_job(db, job_id)
+        program_code = root.findtext('ProgramCode') or 'Unknown'
+
+        # 같은 Job 폴더의 기준 NC (job_manager.rank_nc_files — NC 파서와 같은 규칙이라야 서로 다른 파일로 번갈아 바꾸지 않는다).
+        # XML 은 XML/ 하위에, NC 는 NC/ 하위에 있으므로 Job 폴더까지 올라가서 찾는다.
+        # 백업·이전 판 NC(is_stale_nc)는 매핑하지 않는다.
+        job_dir = job_layout.job_dir_of(file_path)
+        nc_files = rank_nc_files(job_layout.find_files(job_dir, job_layout.NC_DIR, ('.nc',)),
+                                 tdms_program(existing_job) or program_code)
+        nc_file_path = nc_files[0] if nc_files and not is_stale_nc(nc_files[0]) else None
+
+        nc_hash = "NOHASH"
+        nc_binary_data = None
+        if nc_file_path and os.path.exists(nc_file_path):
+            with open(nc_file_path, 'rb') as f:
+                nc_binary_data = f.read()
+            nc_hash = nc_content_hash(nc_binary_data)       # 이름이 같고 내용이 다른 NC 를 가린다
+
         work_id = root.findtext('WorkID') or 'UNKNOWN_WORKID'
         project_code = project_code_from_path
         raw_mat = root.findtext('MaterialCode')
@@ -159,7 +163,6 @@ def parse_xml(file_path, job_id):
             raw_mat = root.findtext('materialCode') or root.findtext('Material')
         material_code = raw_mat.strip() if raw_mat and raw_mat.strip() else 'Unknown'
         part_name = part_code_from_path
-        program_code = root.findtext('ProgramCode') or 'Unknown'
 
         # 1. Part Upsert (부품은 이름으로 식별하고, 키는 DB가 부여한 번호를 쓴다)
         # 소재는 업로드 화면에서 사람이 정한다 (TDMS·NC 에는 소재 정보가 없다).
@@ -184,24 +187,29 @@ def parse_xml(file_path, job_id):
         project_code = part.project_code or project_code
         part_name = part.part_name or part_name
 
-        # 2. 이 폴더의 Job 을 먼저 찾는다. 가공 요약을 TDMS+NC 로 이미 확정한 Job 이면 XML 은 보관하고
+        # 2. 가공 요약을 TDMS+NC 로 이미 확정한 Job 이면 XML 은 보관하고
         #    빈 칸(장비 IP·공구 상태 등 XML 에만 있는 값)만 채운다 — 값도 Workplan 도 바꾸지 않는다.
-        existing_job = _find_folder_job(db, job_id)
         keep_tdms_summary = existing_job is not None and existing_job.summary_source == "TDMS"
+        # 공정계획에 연결된 Job 의 Workplan 과 워킹스텝은 계획이 정한다. 장비 XML 은 실행 기록(요약 · 공구 상태)만 채운다.
+        follows_plan = existing_job is not None and is_protected_plan(existing_job.workplan)
 
         # 3. Workplan (부품 + 프로그램 + NC 해시 조합으로 동일성 판단)
         #    TDMS 로 확정한 Job 의 가공 프로그램은 TDMS(CNC-ProgramName)·NC 로 정해졌다. 여기서 XML 의
         #    ProgramCode 로 Workplan 을 다시 고르면, 표기만 달라도('O1110' / 'O1110.NC') 새 Workplan 이 생기고
         #    Job 이 그리로 옮겨 가면서 원래 Workplan 과 워킹스텝이 고아로 지워진다. 그래서 그대로 둔다.
         workplan, is_new_workplan = None, False
-        if keep_tdms_summary:
+        if follows_plan:
+            workplan = existing_job.workplan
+            print(f"    - 공정계획에 연결된 Job 이라 Workplan({workplan.workplan_id}, {workplan.program_code})을 "
+                  f"그대로 둡니다 (XML ProgramCode: {program_code}).")
+        elif keep_tdms_summary:
             workplan = db.query(Workplan).filter(Workplan.workplan_id == existing_job.workplan_id).first()
             if workplan is not None:
                 print(f"    - 가공 요약을 TDMS 로 확정한 Job 이라 Workplan({workplan.workplan_id}, "
                       f"{workplan.program_code})을 그대로 둡니다 (XML ProgramCode: {program_code}).")
         if workplan is None:
             workplan, is_new_workplan = _upsert_workplan(db, part_code, program_code, nc_hash,
-                                                         nc_file_path, nc_binary_data)
+                                                         nc_file_path, nc_binary_data, existing_job)
 
         # 신규/기존 어느 경로로 왔든 이후 로직이 쓰는 workplan_id를 일치시킨다.
         workplan_id = workplan.workplan_id
@@ -248,7 +256,7 @@ def parse_xml(file_path, job_id):
         #    올라와 Part·Workplan 과 함께 rollback 된다. (예전에는 동기화 함수가 도중에 commit 했다)
         #    TDMS 로 확정한 Job 의 워킹스텝은 NC 가 들어올 때 parse_nc 가 이미 만들었으므로 건드리지 않는다.
         from parsers.nc_parser import sync_workplan_nc_cutting_conditions
-        steps_from_nc = keep_tdms_summary or sync_workplan_nc_cutting_conditions(
+        steps_from_nc = keep_tdms_summary or follows_plan or sync_workplan_nc_cutting_conditions(
             db, workplan_id, nc_file_path=nc_file_path, nc_content=nc_binary_data, commit=False)
 
         # Job 런타임 상태(tool_conditions) 구성
@@ -289,7 +297,7 @@ def parse_xml(file_path, job_id):
                     "offsets": offsets
                 })
 
-        # 5. Job Upsert (런타임 실행 이력). 이 폴더의 Job 은 2 에서 찾아 두었다 (existing_job).
+        # 5. Job Upsert (런타임 실행 이력). 이 폴더의 Job 은 처음에 찾아 두었다 (existing_job).
         start_time_text = root.findtext('StartTime')
         end_time_text = root.findtext('FinishTime')
         start_time = start_time_text.replace('T', ' ') if start_time_text else None
@@ -330,12 +338,12 @@ def parse_xml(file_path, job_id):
                 existing_job.start_time = start_time
             # TDMS 처리 전이면 XML 의 ProgramCode 로 고른 Workplan 으로 옮긴다 (TDMS 를 처리하면 가공
             # 프로그램을 다시 맞춘다). TDMS/NC 가 먼저 처리되면서 만들어 둔 임시 Workplan 이 이 Job
-            # 하나만 붙들고 있었다면 여기서 고아가 되므로, 옮긴 직후에 참조 수를 확인해 바로 정리한다.
+            # 하나만 붙들고 있었다면 여기서 고아가 되므로, 옮긴 직후에 바로 정리한다 (다른 Job 이 남아 있으면 그 Job 것으로 맞춘다).
             previous_workplan_id = existing_job.workplan_id
             existing_job.workplan_id = workplan_id      # TDMS 로 확정한 Job 이면 같은 값이다 (3 참고)
             if previous_workplan_id and previous_workplan_id != workplan_id:
                 db.flush()   # autoflush=False 라 flush 해야 참조 수가 제대로 보인다
-                discard_orphan_workplan(db, previous_workplan_id)
+                settle_left_workplan(db, previous_workplan_id)
             existing_job.machine_ip = root.findtext('MachineIpAddress')
             existing_job.tool_conditions = tool_conditions_list
             if keep_tdms_summary:

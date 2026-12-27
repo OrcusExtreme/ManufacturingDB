@@ -239,6 +239,46 @@ def test_register_service_without_admin_rights_is_explained(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# ISO 14649 XML: lxml 과 규격 파일이 설치본에 들어 있는지
+# ---------------------------------------------------------------------------
+def test_xml_schema_files_are_checked_by_loading_them(tmp_path):
+    assert st.check_xml_schemas(PROJECT_ROOT) == []
+    tool, plan = (tmp_path / rel for rel in st.XML_SCHEMA_FILES)
+    tool.parent.mkdir(parents=True)
+    tool.write_text("<xs:schema", encoding="utf-8")
+    broken, missing = st.check_xml_schemas(str(tmp_path))
+    assert broken.startswith("ISO 14649 XML 규격 파일(docs/schemas/iso14649_tool_v1.xsd)을 쓸 수 없습니다: ")
+    assert missing == "ISO 14649 XML 규격 파일이 없습니다: docs/schemas/iso14649_milling_plan_v1.xsd"
+    assert not plan.exists()
+
+
+def test_xml_schemas_without_lxml_are_reported_not_raised(monkeypatch):
+    monkeypatch.setitem(sys.modules, "lxml", None)
+    problems = st.check_xml_schemas(PROJECT_ROOT)
+    assert len(problems) == len(st.XML_SCHEMA_FILES) and all("lxml" in p for p in problems)
+
+
+def test_schema_files_are_the_ones_the_app_reads():
+    sys.path.insert(0, os.path.join(PROJECT_ROOT, "backend"))
+    import tool_xml
+    assert os.path.samefile(tool_xml.TOOL_XSD_PATH, os.path.join(PROJECT_ROOT, st.XML_SCHEMA_FILES[0]))
+
+
+def test_lxml_is_in_every_package_list():
+    """코드가 lxml 을 쓰므로 한 곳이라도 빠지면 설치한 PC 에서 수집기가 뜨지 않는다."""
+    def lines(*parts):
+        with open(os.path.join(PROJECT_ROOT, *parts), encoding="ascii") as f:      # pip 이 cp949 로 읽는다
+            return f.read().splitlines()
+    assert "lxml==6.2.1" in lines("installer", "requirements-runtime.txt")
+    assert "lxml>=6.2.1" in lines("tools", "requirements.txt")
+    assert "lxml.etree" in st.REQUIRED_MODULES
+    with open(os.path.join(PROJECT_ROOT, "installer", "build_installer.py"), encoding="utf-8") as f:
+        smoke = f.read().split('RUNTIME_SMOKE = r"""')[1].split('"""')[0]
+    assert '"lxml.etree"' in smoke
+    exec(smoke[smoke.index("from lxml import etree"):smoke.index('print("runtime ok"')], {})     # 규격 검증 · 정규형
+
+
+# ---------------------------------------------------------------------------
 # Setup 과의 약속: 실패하면 설명 파일 + 종료 코드
 # ---------------------------------------------------------------------------
 def test_failure_writes_error_file_and_code(tmp_path):

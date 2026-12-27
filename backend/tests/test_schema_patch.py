@@ -30,7 +30,7 @@ import DB.models  # noqa: F401  모든 모델을 Base.metadata 에 올린다
 import DB.schema_patch as sp
 from DB.database import Base
 from DB.models import Tool
-from tool_inserter import parse_tool_master
+from tool_inserter import TOOL_COLUMNS, parse_tool_master
 
 PROJECT = os.path.dirname(backend_dir)
 TOOL_CSV = os.path.join(PROJECT, "docs", "tool_iso14649.csv")
@@ -139,7 +139,7 @@ class OldDb:
                 columns = ", ".join(str(CreateColumn(c).compile(self.engine)) for c in table.columns if c.name in V334[name])
                 conn.exec_driver_sql(f"CREATE TABLE {name} ({columns})".replace(" ON UPDATE CURRENT_TIMESTAMP", ""))
             for tool_id, row in enumerate(parse_tool_master(TOOL_CSV), start=1):
-                conn.execute(Tool.__table__.insert(), {"tool_id": tool_id, **row})
+                conn.execute(Tool.__table__.insert(), {"tool_id": tool_id, **{c: row[c] for c in TOOL_COLUMNS}})
             conn.execute(text("INSERT INTO part (part_code, part_name, stock_x) VALUES (1, 'Part', 121), (2, 'Other', NULL)"))
             conn.execute(text("INSERT INTO workplan (workplan_id, part_code, program_code, nc_hash) "
                               "VALUES (1, 1, 'O0911.nc', '00183ad8'), (2, 2, 'O1110.nc', 'NOHASH')"))
@@ -186,7 +186,7 @@ def test_upgrade_adds_everything_once(old, capsys):
     assert sp.patch_schema() == (NEW_NAMES, [])
     out = capsys.readouterr().out
     assert [f"[스키마 보정] {t}.{c} 컬럼을 추가했습니다." for t, c in NEW_NAMES] == out.splitlines()[:len(NEW)]
-    assert out.splitlines()[len(NEW):] == ["[스키마 보정] 공구 50개에 ISO 14649 XML 을 채웠습니다."]
+    assert out.splitlines()[len(NEW):] == ["[스키마 보정] 공구 50개의 ISO 14649 XML 을 제원에 맞췄습니다."]
     for table in NEW_TABLES:
         assert set(old.columns(table)) == {c.name for c in MODELS[table].columns}
         assert old.rows(f"SELECT {', '.join(V334[table])} FROM {table}") == before[table]
@@ -323,15 +323,26 @@ def test_old_tool_structure_is_left_alone(old, capsys):
 # 기존 행의 값 채우기
 # ---------------------------------------------------------------------------
 def test_tools_without_xml_are_filled_at_the_next_start(old, capsys):
-    """P3 전에는 공구 마스터를 올리면 XML 칸이 빈 채로 들어간다. 다음 기동 때 저절로 채워진다."""
+    """lxml 이 없는 채로 먼저 켰거나 다른 프로그램이 넣은 공구. 다음 기동 때 저절로 채워진다."""
     sp.ensure_schema(verbose=False)
     with old.engine.begin() as conn:
         conn.execute(text("UPDATE tool SET spec_xml = NULL, spec_xml_sha256 = NULL, tool_domain = 'UNKNOWN' WHERE tool_id <= 3"))
     old.ran.clear()
     assert sp.patch_schema() == ([], [])
-    assert capsys.readouterr().out == "[스키마 보정] 공구 3개에 ISO 14649 XML 을 채웠습니다.\n"
+    assert capsys.readouterr().out == "[스키마 보정] 공구 3개의 ISO 14649 XML 을 제원에 맞췄습니다.\n"
     assert old.rows("SELECT COUNT(*) FROM tool WHERE spec_xml IS NULL OR spec_xml_sha256 IS NULL") == [(0,)]
     assert old.rows("SELECT DISTINCT tool_domain FROM tool WHERE tool_id <= 3") == [("MILLING",)]
+
+
+def test_tools_edited_without_their_xml_are_rewritten_at_the_next_start(old, capsys):
+    """XML 이 빈 행이 하나도 없어도 본다. 'DB 테이블' 화면이나 SQL 로 제원만 고치면 XML 에는 옛 값이 남는다."""
+    sp.ensure_schema(verbose=False)
+    with old.engine.begin() as conn:
+        conn.execute(text("UPDATE tool SET corner_radius = 0.5 WHERE tool_id = 6"))
+    capsys.readouterr()
+    assert sp.patch_schema() == ([], [])
+    assert capsys.readouterr().out == "[스키마 보정] 공구 1개의 ISO 14649 XML 을 제원에 맞췄습니다.\n"
+    assert "<corner_radius>0.5</corner_radius>" in old.rows("SELECT spec_xml FROM tool WHERE tool_id = 6")[0][0]
 
 
 def test_unwritable_tool_is_named_every_time(old, capsys):

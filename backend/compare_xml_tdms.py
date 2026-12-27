@@ -25,13 +25,15 @@ import csv
 import json
 import os
 import sys
-import xml.etree.ElementTree as ET
 
 import pandas as pd
+from lxml import etree
 
 backend_dir = os.path.dirname(os.path.abspath(__file__))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
+
+from xml_safe import read_machine_xml
 
 TIME_TOLERANCE_S = 1.0
 CUTTING_TOLERANCE_S = 0.5
@@ -76,7 +78,7 @@ def _time(text):
 
 def xml_reference(xml_bytes):
     """장비 XML 의 가공 요약 값. WorkModel 이 아니면 None."""
-    root = ET.fromstring(xml_bytes)
+    root = read_machine_xml(xml_bytes)
     if root.tag != "WorkModel":
         return None
     raw = {tag: root.findtext(tag) for _, tag, _, _ in FIELDS}
@@ -186,7 +188,7 @@ def collect(db, job_ids=None):
             continue
         try:
             xml = xml_reference(bytes(rec["xml_file_content"]))
-        except ET.ParseError as e:
+        except etree.XMLSyntaxError as e:
             rows.append({"job_id": rec["job_id"], "folder": rec["source_folder"],
                          "summary_source": rec["summary_source"], "item": "XML", "verdict": "비교 불가",
                          "note": f"XML 을 읽지 못함: {e}"})

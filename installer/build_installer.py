@@ -94,7 +94,7 @@ for m in (PIL, pandas):
 mods = ["streamlit", "streamlit_option_menu", "streamlit_cookies_controller", "pandas", "numpy", "scipy",
         "scipy.signal", "pyarrow", "pyarrow.parquet", "nptdms", "plotly", "plotly.graph_objects", "openpyxl",
         "watchdog.observers", "psutil", "PIL.Image", "sqlalchemy", "pymysql", "dotenv", "cryptography", "tkinter",
-        "fastapi", "uvicorn"]
+        "fastapi", "uvicorn", "lxml.etree"]
 for m in mods:
     importlib.import_module(m)
 import numpy as np, pandas as pd, tkinter
@@ -108,6 +108,14 @@ from cryptography.hazmat.primitives.asymmetric import rsa, padding
 from cryptography.hazmat.primitives import hashes
 key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 key.public_key().encrypt(b"x", padding.OAEP(mgf=padding.MGF1(hashes.SHA1()), algorithm=hashes.SHA1(), label=None))
+# 공구 · 공정계획 XML: XSD 검증과 정규형(해시의 바탕). 들여쓰기만 다른 XML 은 정규형이 같아야 한다
+from lxml import etree
+xsd = etree.XMLSchema(etree.fromstring('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">'
+                                       '<xs:element name="d" type="xs:decimal"/></xs:schema>'))
+assert xsd.validate(etree.fromstring("<d>1.5</d>")) and not xsd.validate(etree.fromstring("<d/>"))
+flat, indented = (etree.tostring(etree.fromstring(x), method="c14n2", strip_text=True)
+                  for x in ("<a><b>1</b></a>", "<a>\n  <b>1</b>\n</a>"))
+assert flat == indented, (flat, indented)
 print("runtime ok", sys.version.split()[0])
 """
 

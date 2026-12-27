@@ -8,6 +8,7 @@ if backend_dir not in sys.path:
 from DB.database import SessionLocal
 from DB.models import Part, Workplan, Workingstep, Job, WorkplanFileArchive
 from DB.schema_patch import ensure_schema
+from job_manager import is_protected_plan
 
 # 한 Workplan 안에서 같은 순서를 두 행이 나눠 가질 수는 없다. 아래 컬럼들은 만든 경로에 따라
 # 한쪽에만 값이 있을 수 있어(XML 경로는 tool_id/operation_type, NC 경로는 이송·회전수),
@@ -117,6 +118,8 @@ def run_cleanup():
         doomed = {}
 
         for wp in dummy_wps:
+            if is_protected_plan(wp):
+                continue        # 프로그램 이름이 'Unknown' 이어도 공정계획이다. Job 이 없는 것이 정상이다
             # Check if any job uses it
             job_count = db.query(Job).filter(Job.workplan_id == wp.workplan_id).count()
             if job_count == 0:

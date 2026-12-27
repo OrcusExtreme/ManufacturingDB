@@ -8,7 +8,7 @@
    - tool 을 가리키는 외래키(workingstep · job_tool_assignment)를 잠시 풀었다가 같은 이름 ·
      ON DELETE SET NULL 로 다시 건다
 4. CSV 를 넣고 가공 이력의 공구 연결을 T번호로 다시 맺는다 (대시보드 업로드와 같은 코드)
-5. 보관소에 '공구 마스터.csv' 를 남긴다 (보관소에서 원본 복원 시 이 파일로 다시 채워진다)
+5. 보관소에 '공구 마스터.xml'(정본)과 '공구 마스터.csv' 를 남긴다 (원본 복원 시 정본으로 다시 채워진다)
 
 왜 ALTER 로 고치지 않고 다시 만드나
 -----------------------------------
@@ -164,7 +164,13 @@ def migrate(apply=False):
 
     print("\n[4/5] CSV 적재 · 가공 이력 공구 재연결")
     if apply:
-        stats = tool_inserter.replace_tool_master(rows)
+        try:
+            stats = tool_inserter.replace_tool_master(rows)
+        except tool_inserter.ToolMasterError as e:      # 이미 새 구조인데 CSV 로 바꾸면 인서트 · 홀더 정보를 잃는다
+            print(f"  [중단] {e.summary} 공구 내용은 그대로입니다.")
+            for problem in e.problems:
+                print(f"    · {problem}")
+            return 1
         print(f"  {stats['inserted']}행 적재 (장착 {stats['mounted']} · "
               f"미장착 {stats['inserted'] - stats['mounted']}, 기존 {stats['deleted']}행 교체)")
         print(f"  가공 스텝 공구 연결 {stats['linked']}건 · 미연결 {stats['unlinked']}건")
@@ -176,7 +182,8 @@ def migrate(apply=False):
         archived = tool_inserter.archive_tool_master()
         print(f"  + {archived}" if archived else "  [경고] 보관 실패 - 서버 로그 확인")
     else:
-        print(f"  + archive_vault/{tool_inserter.TOOL_MASTER_VAULT_FILENAME}")
+        print(f"  + archive_vault/{tool_inserter.TOOL_MASTER_XML_VAULT_FILENAME} · "
+              f"{tool_inserter.TOOL_MASTER_VAULT_FILENAME}")
 
     print()
     print("=" * 70)

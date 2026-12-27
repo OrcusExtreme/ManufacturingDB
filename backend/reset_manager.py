@@ -92,7 +92,7 @@ class ResetWindow:
         ("storage", "스토리지",
          "프로젝트 data/ 의 machining_raw_data · processed_data · failed_data 를 비웁니다."),
         ("tools", "공구 목록",
-         "tool 테이블을 비웁니다. 보관소의 '공구 마스터.csv' 는 남아, 보관소에서 복원하면 다시 채워집니다."),
+         "tool 테이블을 비웁니다. 보관소의 '공구 마스터.xml' 은 남아, 보관소에서 복원하면 다시 채워집니다."),
     )
 
     def __init__(self, root, backend=None):

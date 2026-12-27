@@ -8,8 +8,10 @@
 import hashlib
 import http.server
 import os
+import re
 import sys
 import threading
+import xml.etree.ElementTree as ET
 
 import pytest
 from lxml import etree
@@ -19,7 +21,8 @@ if backend_dir not in sys.path:
     sys.path.append(backend_dir)
 
 from integrity import sha256_bytes, verify_content
-from xml_safe import canonical_sha256, safe_xml_parser
+from xml_safe import (PEEK_BYTES, canonical_sha256, peek_root_tag, read_limited, read_machine_xml, read_xml,
+                      safe_xml_parser)
 
 EXAMPLES = os.path.join(os.path.dirname(backend_dir), "docs", "schemas", "examples")
 
@@ -239,3 +242,125 @@ def test_safety_options_cannot_be_overridden(option):
 def test_broken_xml_raises_syntax_error(broken):
     with pytest.raises(etree.XMLSyntaxError):
         canonical_sha256(broken)
+
+
+def test_doctype_is_refused_before_anyone_uses_the_content():
+    """엔티티를 펼치지 않으므로 그 자리의 값이 조용히 비게 된다. 받지 않고 알린다."""
+    for data in ("<!DOCTYPE a><a/>", b'<!DOCTYPE a [<!ENTITY x "1">]><a>&x;</a>'):
+        for read in (read_xml, canonical_sha256):
+            with pytest.raises(ValueError, match="DOCTYPE"):
+                read(data)
+
+
+# ---------------------------------------------------------------------------
+# 읽기 전에 거르기: 크기와 종류
+# ---------------------------------------------------------------------------
+def test_size_is_checked_before_reading(tmp_path, monkeypatch):
+    path = tmp_path / "a.xml"
+    path.write_bytes(b"x" * 100)
+    assert read_limited(str(path), 100) == read_limited(b"x" * 100, 100) == read_limited(bytearray(b"x" * 100), 100)
+    for source in (str(path), b"x" * 100):
+        with pytest.raises(ValueError, match="파일이 너무 큽니다"):
+            read_limited(source, 99)
+    monkeypatch.setattr("builtins.open", lambda *a, **k: pytest.fail("큰 파일을 열었다"))
+    with pytest.raises(ValueError, match="상한 5MB"):
+        monkeypatch.setattr(os.path, "getsize", lambda p: 6 * 1024 * 1024)
+        read_limited(str(path), 5 * 1024 * 1024)
+
+
+@pytest.mark.parametrize("data, tag", [
+    (b'<?xml version="1.0"?>\n<!-- <tool_catalog> -->\n<?pi x?><milling_process_plan a="1"><x>', "milling_process_plan"),
+    ("\ufeff<tool_catalog/>".encode("utf-8"), "tool_catalog"),
+    ('<?xml version="1.0" encoding="UTF-16"?><WorkModel/>'.encode("utf-16"), "WorkModel"),
+    (b"<tool_catalog><endmill></tool_catalog>", "tool_catalog"),            # 뒷부분이 깨진 것은 여기서 알 수 없다
+    (b'<tool_catalog xmlns="urn:x"/>', "{urn:x}tool_catalog"),
+    (b"", None), (b"tool_code,manufacturer\nT01,YG-1\n", None), (b"\x00\x01PK", None), (b"<!-- x -->", None),
+], ids=["선언과 주석 뒤", "BOM", "UTF-16", "뒤가 깨짐", "이름공간", "빈 파일", "CSV", "바이너리", "주석뿐"])
+def test_root_tag_tells_what_kind_of_file_it_is(tmp_path, data, tag):
+    path = tmp_path / "file.xml"
+    path.write_bytes(data)
+    assert peek_root_tag(str(path)) == peek_root_tag(data) == peek_root_tag(bytearray(data)) == tag
+
+
+def test_only_the_beginning_of_a_file_is_read(tmp_path, monkeypatch):
+    """수집기는 감시 폴더의 모든 XML 에 이것을 부른다. 수십 MB 파일이라도 앞부분만 읽는다."""
+    path, read = tmp_path / "big.xml", []
+
+    class Counting:
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.f.close()
+
+        def read(self, size):
+            read.append(size)
+            return self.f.read(size)
+
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda *a, **k: Counting(real_open(*a, **k)))
+    with real_open(path, "wb") as f:
+        f.write(b"<WorkModel>" + b"<a>1</a>" * 200_000 + b"</WorkModel>")
+    assert peek_root_tag(str(path)) == "WorkModel" and sum(read) == 4096
+    read.clear()
+    with real_open(path, "wb") as f:                                 # 앞부분에 루트가 없으면 끝까지 찾지 않는다
+        f.write(b"<!--" + b"x" * (2 * PEEK_BYTES) + b"--><WorkModel/>")
+    assert peek_root_tag(str(path)) is None and sum(read) == PEEK_BYTES
+
+
+# ---------------------------------------------------------------------------
+# 장비 XML (<WorkModel>): 표준 라이브러리로 읽던 때와 같은 것을 돌려준다
+# ---------------------------------------------------------------------------
+WORK_MODEL = """<?xml version="1.0" encoding="utf-8"?>
+<!-- 머리말 -->
+<?machine v1?>
+<WorkModel xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <!-- 주석이 자식으로 나오면 태그를 문자열로 다루는 코드가 멈춘다 -->
+  <ProgramName>O0911<!-- 가운데 주석 -->.nc</ProgramName>
+  <StartTime>2026-09-11T10:20:30.1234567+09:00</StartTime>
+  <Empty/><Blank></Blank><Nil xsi:nil="true"/>
+  <ToolNumbers><int>6</int><?pi?><int>1</int></ToolNumbers>
+  <NcCode>G01 X1. Y2. &lt;&amp;&gt; <![CDATA[(괄호 <주석>)]]></NcCode>
+</WorkModel>
+"""
+
+
+def _shape(element):
+    return element.tag, element.text or "", element.tail or "", dict(element.attrib), [_shape(e) for e in element]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+def test_machine_xml_reads_the_same_as_before(tmp_path, encoding):
+    data = WORK_MODEL.replace("utf-8", "utf-16" if encoding == "utf-16" else "utf-8").encode(encoding)
+    path = tmp_path / "O0911.xml"
+    path.write_bytes(data)
+    expected = _shape(ET.fromstring(data))
+    assert _shape(read_machine_xml(data)) == _shape(read_machine_xml(str(path))) == expected
+    assert read_machine_xml(data).findtext("ProgramName") == "O0911.nc"
+
+
+def test_broken_machine_xml_is_still_a_syntax_error(tmp_path):
+    """부르는 쪽(xml_parser · compare_xml_tdms)은 SyntaxError 로 잡는다. ET.ParseError 도 그 하위였다."""
+    path = tmp_path / "x.xml"
+    for data in (b"", b"<WorkModel>", b"text"):
+        path.write_bytes(data)
+        for source in (data, str(path)):
+            with pytest.raises(SyntaxError):
+                read_machine_xml(source)
+
+
+def test_no_code_reads_xml_with_the_standard_library():
+    """외부 엔티티 차단이 한 곳에서 빠지지 않게, 파서는 xml_safe 것만 쓴다."""
+    project, found = os.path.dirname(backend_dir), []
+    for top in ("backend", "frontend", "tools", "installer"):
+        for folder, dirs, names in os.walk(os.path.join(project, top)):
+            dirs[:] = [d for d in dirs if d not in ("tests", "__pycache__")]
+            for name in names:
+                if name.endswith(".py"):
+                    with open(os.path.join(folder, name), encoding="utf-8") as f:
+                        if re.search(r"\bxml\.(etree|dom|sax)\b", f.read()):
+                            found.append(name)
+    assert found == []

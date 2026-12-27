@@ -1,4 +1,3 @@
-import datetime
 import json
 import os
 
@@ -21,8 +20,8 @@ from tool_codes import format_tool_code
 from weather_service import place_name as weather_place_name
 
 # Job 드롭다운에서 '새로 만든다'를 뜻하는 항목.
-# Job 폴더 이름은 DB 가 부여하는 PK 를 따라가므로 사람이 직접 적지 않는다.
-# (숫자를 직접 적으면 같은 부품 안에서 기존 Job 번호와 충돌할 수 있다)
+# Job 폴더 이름은 job_manager.create_upload_job 이 정한다(DB 가 부여한 번호, 다른 Job 이 쓰고 있으면 비어 있는 다음 번호).
+# 사람이 직접 적지 않는다 (숫자를 직접 적으면 같은 부품 안에서 기존 Job 번호와 충돌할 수 있다).
 NEW_JOB_LABEL = "+ 새 Job 생성 (번호 자동 부여)"
 
 # 가공 요약을 계산하는 두 입력. 예전에는 장비 XML 이 요약값을 줬지만 지금은 이 둘로 계산한다
@@ -144,21 +143,31 @@ def _part_stock(part_name):
 
 
 def _save_part_stock(project_name, part_name, stock):
-    """부품 소재 크기를 저장하고, 이미 들어간 워킹스텝의 가공 형상을 다시 판단한다. (바뀌었는지, 다시 맞춘 Workplan 수)."""
-    from job_manager import resync_part_workingsteps, set_part_stock
+    """부품 소재 크기를 저장하고, 이미 들어간 워킹스텝의 가공 형상을 다시 판단한다.
+
+    (바뀌었는지, 다시 맞춘 Workplan 수, 공정계획이라 그대로 둔 Workplan 수)
+    """
+    from job_manager import count_stepnc_plans, lock_part, resync_part_workingsteps, set_part_stock
     from DB.database import SessionLocal
 
     db_s = SessionLocal()
     try:
+        lock_part(db_s, part_name=part_name)        # 수집기가 지금 이 부품의 워킹스텝을 만드는 중일 수 있다
         part, changed = set_part_stock(db_s, project_name, part_name, *stock)
-        resynced = resync_part_workingsteps(db_s, part) if (part is not None and changed) else 0
+        saved = part is not None and changed
+        resynced = resync_part_workingsteps(db_s, part) if saved else 0
+        kept = count_stepnc_plans(db_s, part) if saved else 0
         db_s.commit()
-        return changed, resynced
+        return changed, resynced, kept
     except Exception:
         db_s.rollback()
         raise
     finally:
         db_s.close()
+
+
+def _kept_text(kept):
+    return f", 공정계획 XML 로 만든 {kept}개는 그대로" if kept else ""
 
 
 def _stock_text(stock):
@@ -657,9 +666,9 @@ def render_data_upload():
                                 saved = _save_part_material(project_name, part_name, material_pick)
                                 flash.append(f"소재를 `{saved}` 로 저장했습니다." if saved else "바뀐 소재가 없습니다.")
                             if stock_change:
-                                changed, resynced = _save_part_stock(project_name, part_name, stock_pick)
+                                changed, resynced, kept = _save_part_stock(project_name, part_name, stock_pick)
                                 flash.append(f"소재 크기를 {_stock_text(stock_pick)} 로 저장하고 워킹스텝 가공 형상을 "
-                                             f"다시 판단했습니다 (Workplan {resynced}개)." if changed
+                                             f"다시 판단했습니다 (Workplan {resynced}개{_kept_text(kept)})." if changed
                                              else "바뀐 소재 크기가 없습니다.")
                         except Exception as e:
                             st.error(f"소재 정보를 저장하지 못했습니다: {e}")
@@ -824,15 +833,13 @@ def render_data_upload():
     attr_job_id = None      # 가공 기록을 적을 Job (CAD 단독 업로드면 None)
 
     if is_new_job:
-        from job_manager import get_or_create_job
+        from job_manager import create_upload_job
         from DB.database import SessionLocal
 
         db_s = SessionLocal()
         try:
-            placeholder_id = f"{project_name}/{part_name}/NEW_{datetime.datetime.now():%Y%m%d%H%M%S}"
-            new_job = get_or_create_job(db_s, placeholder_id)
-            new_pk = new_job.job_id
-            db_s.commit()
+            new_job = create_upload_job(db_s, project_name, part_name)
+            attr_job_id, new_folder = new_job.job_id, new_job.source_folder
         except Exception as e:
             db_s.rollback()
             # 여기서 폴더 이름을 임의로 정하면 안 된다.
@@ -843,9 +850,8 @@ def render_data_upload():
         finally:
             db_s.close()
 
-        target_job_dir = os.path.join(base_raw_dir, project_name, part_name, str(new_pk))
+        target_job_dir = os.path.join(base_raw_dir, *new_folder.split("/"))
         os.makedirs(target_job_dir, exist_ok=True)
-        attr_job_id = new_pk
     elif existing_job_folder:
         target_job_dir = os.path.join(base_raw_dir, project_name, part_name, existing_job_folder)
         os.makedirs(target_job_dir, exist_ok=True)
@@ -925,6 +931,10 @@ def render_data_upload():
 
     msg_dir = target_job_dir if target_job_dir else cad_dir
     st.success(f"성공적으로 {saved_count}개의 파일을 업로드했습니다! (메인 폴더: {msg_dir})")
+    if is_new_job and os.path.basename(target_job_dir) != str(attr_job_id):
+        st.info(f"Job `{attr_job_id}` 의 폴더 번호는 `{os.path.basename(target_job_dir)}` 입니다. "
+                f"`{attr_job_id}` 번 폴더는 이미 쓰고 있어 비어 있는 다음 번호를 썼습니다.",
+                icon=":material/folder:")
     if material_written:
         st.success(f"소재 반영: 부품 `{part_name}` → `{material_written}`", icon=":material/category:")
     if attr_written:

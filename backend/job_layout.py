@@ -5,8 +5,9 @@
 
     machining_raw_data/{Project}/{Part}/
       ├─ CAD_Files/                     ← Part 레벨 (도면은 가공차수와 무관)
+      ├─ STEPNC_Plans/                  ← Part 레벨 (공정계획 XML. 가공 전에 미리 넣어 둘 수 있다)
       └─ {JobID}/
-           ├─ XML/                      ← 장비 메타데이터
+           ├─ XML/                      ← 장비 메타데이터, 이 Job 이 따른 공정계획 XML 사본(하나)
            ├─ Log/                      ← CNC 1Hz 상태 로그 (.log/.csv)
            ├─ TDMS/                     ← 고주파 센서 원본
            ├─ NC/                       ← NC 프로그램
@@ -30,6 +31,8 @@ PARQUET_DIR = "processed_parquet"
 
 # Part 레벨 폴더 (Job 폴더와 같은 깊이에 놓인다)
 CAD_DIR = "CAD_Files"
+# STEP-NC 공정계획 XML. 여기에 넣은 계획은 Job 을 만들지 않는다 (parsers/stepnc_xml_parser.py).
+STEPNC_DIR = "STEPNC_Plans"
 
 # 운영체제·응용프로그램이 제멋대로 만들었다 지우는 부수 파일들.
 # 가공 데이터가 아니므로 수집도 하지 않고, 사라져도 복원 대상이 아니다.
@@ -88,6 +91,11 @@ _SUBDIR_BY_LOWER = {name.lower(): name for name in KNOWN_SUBDIRS}
 def canonical_subdir(name):
     """폴더 이름을 표준 표기로 바꿔 돌려준다. 분류 폴더가 아니면 None."""
     return _SUBDIR_BY_LOWER.get((name or "").lower())
+
+
+def is_stepnc_dir(name):
+    """부품 폴더 안의 공정계획 폴더 이름인지. 손으로 만든 폴더일 수 있어 대소문자는 보지 않는다."""
+    return (name or "").lower() == STEPNC_DIR.lower()
 
 
 def subdir_for_file(file_name):
