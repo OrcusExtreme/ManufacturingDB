@@ -79,6 +79,7 @@ ALLOWED_CLASSES = ISO14649_CLASSES | LOCAL_CLASSES
 TURNING_CLASSES = frozenset({
     "GENERAL_TURNING_TOOL", "GROOVING_TOOL", "KNURLING_TOOL", "TURNING_THREADING_TOOL",
 })
+TOUCH_PROBE_CLASS = "TOUCH_PROBE"
 UNKNOWN_DOMAIN = "UNKNOWN"      # tool.tool_domain 의 기본값
 HAND_OF_CUT_VALUES = ("RIGHT", "LEFT", "NEUTRAL")
 
@@ -100,6 +101,8 @@ _LEGACY_MARKERS = ("5축 가공기", "공구 종류", "회사명")
 # 복사하는 순간 공구 마스터가 예제 몇 건으로 바뀐다.
 _TOOL_MASTER_NAME_HINTS = ("공구 마스터", "tool_iso14649", "실험실 공구 정리")
 _TOOL_MASTER_EXTENSIONS = (".csv", ".xlsx", ".xml")
+# mdb 확장을 뺀 공구 파일의 이름. 표준을 채우지 못한 공구와 재고가 빠져 있어, 감시 폴더에 넣어도 공구 마스터로 읽히면 안 된다
+STANDARD_ONLY_FILENAME = "ISO14649-111_tools.xml"
 
 
 class ToolMasterError(Exception):
@@ -394,12 +397,12 @@ def export_tool_master_csv():
     return rows_to_csv(rows)
 
 
-def export_tool_master_xml(natural_order=False, conn=None):
-    """현재 공구 마스터를 ISO 14649 <tool_catalog> XML(UTF-8, bytes)로 내보낸다. 확장 영역까지 들어간다.
+def export_tool_master_xml(natural_order=False, conn=None, fmt="v2", standard_only=False):
+    """현재 공구 마스터를 ISO 14649-111 표준 XML(UTF-8, bytes)로 내보낸다. 표준에 자리가 없는 값은 mdb 확장에 들어간다.
 
     CSV 와 같이 tool_id 순서(= 올린 행 순서)를 지킨다. 그래야 다시 올렸을 때 같은 공구 마스터가 된다.
     natural_order 는 사람이 볼 때 쓴다: 장착 공구를 T번호 순으로 놓고 미장착 재고를 뒤에 둔다.
-    conn 을 주면 그 연결로 읽는다.
+    conn 을 주면 그 연결로 읽는다. fmt="v1" 이면 V3.3.7 까지의 <tool_catalog> 이고, standard_only 면 mdb 확장을 뺀다.
     """
     from tool_xml import export_tool_catalog_xml
     with engine.connect() if conn is None else nullcontext(conn) as source:
@@ -409,7 +412,7 @@ def export_tool_master_xml(natural_order=False, conn=None):
     blank = [_tool_label(row) for row in rows if not row["spec_xml"]]
     if blank:
         print(f"    - [경고] XML 이 비어 있어 제원으로 새로 적었습니다: {', '.join(blank)}")
-    return export_tool_catalog_xml(rows)
+    return export_tool_catalog_xml(rows, fmt, standard_only)
 
 
 def _tool_rows(conn, lock=False):

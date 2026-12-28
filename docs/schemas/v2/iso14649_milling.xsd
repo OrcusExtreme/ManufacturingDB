@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Machining_schema" schemaLocation="machining_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Milling_schema" schemaLocation="milling_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Milling_machine_tool_schema" schemaLocation="milling_machine_tool_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Representation_schema" schemaLocation="representation_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Geometry_schema" schemaLocation="geometry_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Geometric_model_schema" schemaLocation="geometric_model_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Topology_schema" schemaLocation="topology_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Product_property_representation_schema" schemaLocation="product_property_representation_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Person_organization_schema" schemaLocation="person_organization_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Approval_schema" schemaLocation="approval_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Date_time_schema" schemaLocation="date_time_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Aic_advanced_brep" schemaLocation="aic_advanced_brep.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Aic_topologically_bounded_surface" schemaLocation="aic_topologically_bounded_surface.xsd"/>
+</xs:schema>

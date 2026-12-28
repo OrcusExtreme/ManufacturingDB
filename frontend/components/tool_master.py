@@ -1,8 +1,9 @@
 """공구 마스터 화면 — ISO 14649 형식 공구 마스터 조회 · 교체 · 추가 · 내려받기.
 
 공구 마스터는 파일 한 장으로 통째로 교체한다(backend/tool_inserter.py). 고치는 흐름은 '현재 공구 마스터 내려받기
-→ 수정 → 업로드' 다. CSV 는 docs/tool_iso14649.csv, XML 은 docs/schemas/iso14649_tool_v1.xsd 와 같은 형식이고,
-인서트 · 홀더 · 추천 절삭조건(확장 영역)은 XML 에만 있다. 공구 하나만 더할 때는 '공구 추가' 로 넣는다.
+→ 수정 → 업로드' 다. CSV 는 docs/tool_iso14649.csv 와 같은 형식이고, XML 은 국제 표준(ISO 14649-111, ISO 10303-28)
+형식이다 (v3.3.7 까지의 <tool_catalog> 도 받는다). 인서트 · 홀더 · 추천 절삭조건과 열이 없는 표준 값은 XML 에만 있다.
+공구 하나만 더할 때는 '공구 추가' 로 넣는다.
 """
 import os
 import tempfile
@@ -12,7 +13,7 @@ import pandas as pd
 import streamlit as st
 from sqlalchemy import text
 
-from .common import engine
+from .common import XML_FORMAT_HELP, XML_FORMATS, engine
 
 FLASH_KEY = "tm_flash"        # 다시 그린 뒤 맨 위에 보일 결과 (문장, 확인할 곳 목록)
 REFUSED_KEY = "tm_refused"    # 반영하지 못한 파일과 그 이유 (file_id, ImportResult)
@@ -51,6 +52,7 @@ EXTENSION_LABELS = {
     "assembly": ("홀더", {"holder_type": "홀더 형번", "projection_length": "돌출 길이 (mm)"}),
     "recommended_cutting_data": ("추천 절삭조건", {
         "code": "소재", "vc": "Vc (m/min)", "fz": "fz (mm/tooth)", "ap": "ap (mm)"}),
+    "standard_attributes": ("표준 전용 값", {}),          # 칸 이름은 tool_xml_v2.LABELS
 }
 # 분류가 없는 재고의 태그 (나머지 공구 종류는 iso14649_class 이름을 그대로 보인다)
 UNCLASSIFIED_LABELS = {"cutting_component": "cutting_component (따로 보관하는 인서트)",
@@ -185,14 +187,33 @@ def _cell_input(kind, column, default):
     return st.text_input(label, key=key, max_chars=_STRING_LIMITS.get(column))
 
 
+def _standard_input(kind, name):
+    """열이 없는 표준 속성 하나의 입력란 (나사 피치, 챔퍼 산 수 등). 적은 값을 XML 에 적는 글자로 돌려준다."""
+    from tool_inserter import _cell_text
+    from tool_xml_v2 import LABELS, attribute_kind
+
+    label, key, how = f"{LABELS[name]} (표준)", _key(f"tm_add_{kind}_{name}"), attribute_kind(name)
+    if how == "bool":
+        return st.selectbox(label, ("", "true", "false"), key=key, format_func={"": "모름", "true": "예", "false": "아니오"}.get)
+    if how == "text":
+        return st.text_input(label, key=key, placeholder="단마다 띄어 적기: 6 10" if name in ("diameters", "step_length") else None)
+    whole = {"step": 1, "min_value": 0} if how == "int" else {"min_value": 0.0, "format": "%.3f"}
+    return _cell_text(st.number_input(label, value=None, key=key, **whole))
+
+
 def _add_form(kind):
     from tool_xml import new_tool_row, template_cells
+    from tool_xml_v2 import required_attribute_names, required_columns
 
-    fields = template_cells(kind)
+    fields, own = template_cells(kind), required_attribute_names(kind)
     mountable = any(column == "tool_code" for column, _default in fields)
     st.caption("이 종류의 공구에 있는 칸만 나옵니다. 모르는 값은 비워 두세요. "
                + ("T번호를 적으면 매거진 장착 공구가 되고, 그때는 * 칸을 반드시 채워야 합니다." if mountable else
                   "분류가 없는 재고라 T번호를 줄 수 없습니다."))
+    needed = [COLUMN_LABELS[column] for column in required_columns(kind)]
+    if needed:
+        st.caption(f"ISO 14649 표준 공구로 내보내려면 {' · '.join(needed)}" + (" 와 이름에 (표준) 이 붙은 칸" if own else "")
+                   + " 이 모두 있어야 합니다. 비워 두어도 공구 마스터에는 들어갑니다.")
     # Enter 로 저장되면 적다 만 공구가 들어간다
     with st.form(_key("tm_add_form"), enter_to_submit=False):
         columns = st.columns(4)
@@ -200,9 +221,13 @@ def _add_form(kind):
         for i, (column, default) in enumerate(fields):
             with columns[i % 4]:
                 cells[column] = _cell_input(kind, column, default)
+        standard = {}
+        for i, name in enumerate(own, start=len(fields)):
+            with columns[i % 4]:
+                standard[name] = _standard_input(kind, name)
         submitted = st.form_submit_button("공구 추가", type="primary", icon=":material/add:")
     if submitted:
-        _add(lambda: new_tool_row(kind, cells))
+        _add(lambda: new_tool_row(kind, cells, standard))
 
 
 def _add_xml(kind):
@@ -239,8 +264,11 @@ def _add(read_row):
 
 def _with_label(problem):
     """'cutter_diameter: 이유' → '직경 Dc: 이유'. 입력란의 이름으로 바꾼다."""
+    from tool_xml_v2 import LABELS
+
     column, colon, why = problem.partition(": ")
-    return COLUMN_LABELS[column] + colon + why if column in COLUMN_LABELS else problem
+    name = COLUMN_LABELS.get(column) or LABELS.get(column)
+    return name + colon + why if name else problem
 
 
 def _add_section():
@@ -274,7 +302,7 @@ def _vault_file():
     return None, TOOL_MASTER_XML_VAULT_FILENAME
 
 
-def _download_button(label, export, extension, mime):
+def _download_button(label, export, extension, mime, file_name=None):
     """export() 의 결과를 내려받는 단추. 하나를 내보내지 못해도 다른 단추는 쓸 수 있다."""
     try:
         data = export()
@@ -282,12 +310,12 @@ def _download_button(label, export, extension, mime):
         reason = " / ".join(getattr(e, "problems", ())) or e
         st.caption(f":material/error: {label} 을 내보내지 못했습니다: {reason}")
         return
-    st.download_button(label, data=data, file_name=f"공구 마스터_{datetime.now():%Y%m%d}.{extension}", mime=mime,
+    st.download_button(label, data=data, file_name=file_name or f"공구 마스터_{datetime.now():%Y%m%d}.{extension}", mime=mime,
                        icon=":material/download:", key=f"tm_btn_download_{extension}", width="stretch")
 
 
 def _download_section():
-    from tool_inserter import export_tool_master_csv, export_tool_master_xml
+    from tool_inserter import STANDARD_ONLY_FILENAME, export_tool_master_csv, export_tool_master_xml
 
     path, name = _vault_file()
     col_info, col_csv, col_xml = st.columns([3, 1.4, 2], vertical_alignment="center")
@@ -301,7 +329,39 @@ def _download_section():
     with col_csv:
         _download_button("현재 공구 마스터 CSV", export_tool_master_csv, "csv", "text/csv")
     with col_xml:
-        _download_button("현재 공구 마스터 XML (ISO 14649)", export_tool_master_xml, "xml", "application/xml")
+        chosen = XML_FORMATS[st.selectbox("XML 형식", list(XML_FORMATS), key="tm_xml_format", help=XML_FORMAT_HELP)]
+        partial = chosen.get("standard_only", False)
+        _download_button("현재 공구 마스터 XML (ISO 14649)", lambda: export_tool_master_xml(**chosen), "xml", "application/xml",
+                         STANDARD_ONLY_FILENAME if partial else None)
+        if partial:
+            st.caption("표준의 필수 값이 모자란 공구와 미장착 재고는 빠집니다. 공구 마스터로 다시 올리지 마세요.")
+
+
+# ---------------------------------------------------------------------------
+# 표준 충족 현황
+# ---------------------------------------------------------------------------
+def _conformance_section(mounted):
+    """장착 공구가 ISO 14649-111 의 필수 값을 갖췄는지. 모자란 공구는 표준 공구로도, 표준 공정계획의 공구로도 적을 수 없다."""
+    from natural_sort import natural_sort_frame
+    from tool_xml import tool_conformance
+    from tool_xml_v2 import COMPLETE, NOT_STANDARD
+
+    rows, standard = [], 0
+    for row in mounted.to_dict("records"):
+        verdict = tool_conformance({"spec_xml": row["spec_xml"]}) if isinstance(row["spec_xml"], str) else None
+        standard += verdict is None or verdict.status != NOT_STANDARD
+        if verdict is None or verdict.status != COMPLETE:
+            rows.append({"T번호": row["tool_code"], "ISO 14649 분류": row["iso14649_class"], "형번": row["model_code"],
+                         "표준에 모자란 것": verdict.told if verdict else "이 공구의 XML 이 비어 있습니다"})
+    complete = len(mounted) - len(rows)
+    title = f"ISO 14649-111 표준 충족: 장착 공구 {standard}개 가운데 {complete}개"
+    if not rows:
+        st.caption(f":material/verified: {title}")
+        return
+    with st.expander(title, icon=":material/rule:"):
+        st.caption("모자란 값이 있는 공구는 내려받는 XML 의 `mdb:extension` 에만 적히고, 그 공구를 쓴 NC 는 표준 공정계획 XML 로 만들 수 없습니다. "
+                   "게이지 길이와 날장은 CSV · XML 로, 나머지는 XML 로 적어 다시 올리면 됩니다.")
+        st.dataframe(natural_sort_frame(pd.DataFrame(rows), "T번호"), hide_index=True, width="stretch")
 
 
 # ---------------------------------------------------------------------------
@@ -309,7 +369,8 @@ def _download_section():
 # ---------------------------------------------------------------------------
 def _tool_detail(tool):
     """목록에서 고른 공구의 ISO 14649 XML 과 확장 영역."""
-    from tool_xml import extension_records
+    from tool_xml import export_tool_xml, extension_records, tool_conformance
+    from tool_xml_v2 import LABELS
 
     with engine.connect() as conn:
         spec_xml = conn.execute(text("SELECT spec_xml FROM tool WHERE tool_id = :id"), {"id": int(tool["tool_id"])}).scalar()
@@ -323,13 +384,17 @@ def _tool_detail(tool):
         records = extension_records(spec_xml)
         if not records:
             st.caption("인서트 · 홀더 · 추천 절삭조건이 적혀 있지 않습니다.")
+        st.caption(f":material/rule: ISO 14649-111: {tool_conformance({'spec_xml': spec_xml}).told}")
         for (name, items), column in zip(records.items(), st.columns(max(len(records), 1))):
             heading, labels = EXTENSION_LABELS[name]
+            labels = labels or LABELS
             with column.container(border=True):
                 st.markdown(f"**{heading}**")
                 st.table(pd.DataFrame([_with_ranges(item) for item in items]).rename(columns=labels).fillna(""),
                          hide_index=True)
-        st.code(spec_xml, language="xml")
+        standard_tab, stored_tab = st.tabs(["ISO 14649 표준 형식", "DB 에 저장된 형식"])
+        standard_tab.code(export_tool_xml({"spec_xml": spec_xml}).decode("utf-8"), language="xml")
+        stored_tab.code(spec_xml, language="xml")
 
 
 def _with_ranges(record):
@@ -350,18 +415,21 @@ def _list_section():
 
     # 캐시(load_data)를 쓰지 않는다. 수집기가 공구 마스터를 바꾼 직후 옛 목록에서 고르면 다른 공구의 XML 이 열린다.
     with engine.connect() as conn:
-        tools_df = pd.read_sql(text(f"SELECT tool_id, {', '.join(TOOL_COLUMNS)} FROM tool ORDER BY tool_id"), conn)
+        tools_df = pd.read_sql(text(f"SELECT tool_id, {', '.join(TOOL_COLUMNS)}, spec_xml FROM tool ORDER BY tool_id"), conn)
     if tools_df.empty:
         st.warning("등록된 공구가 없습니다. 위에서 공구 마스터 파일을 올려 채워 주세요.")
         return
 
     mounted = tools_df["tool_code"].notna()
+    st.markdown("#### :material/build: 공구 목록")
+    if mounted.any():
+        _conformance_section(tools_df[mounted])
+    tools_df = tools_df.drop(columns="spec_xml")
     views = {
         "전체": tools_df,
         "매거진 장착": tools_df[mounted],
         "미장착 재고": tools_df[~mounted],
     }
-    st.markdown("#### :material/build: 공구 목록")
     view = st.radio("보기", list(views), horizontal=True, label_visibility="collapsed", key="tm_view",
                     format_func=lambda v: f"{v} {len(views[v])}")
     shown = views[view].copy()

@@ -26,8 +26,10 @@ from test_plan_screens import SAMPLE_PLANS, Screen, files, shop, tdms_bytes  # n
 import job_manager
 import parsers.stepnc_xml_parser as sp
 import tool_inserter
+from components.common import XML_FORMATS
 from components import db_explorer, download_center, job_workspace, master_tree, toolpath_view
 from DB.models import CadFileArchive, Part, User, Workplan
+from stepnc_binding import read_document, strip_extension
 from test_pipeline_two_files import NC_TEXT, XML_LATE
 from test_stepnc_xml_parser import (FOLDER, PLAN, PLANS, REVISED, SAMPLE, STEP, _drop_first_move_of_second_step, changed,
                                     remove)
@@ -106,18 +108,48 @@ def test_the_tree_does_not_read_the_originals(shop):
         "stepnc_xml_content", "nc_file_content", "planned_tool_spec", "spec_xml", "SELECT *"))]
 
 
+STANDARD, STANDARD_ONLY, OLD = XML_FORMATS
+
+
+def _dialog_page():
+    from components.master_tree import open_plan_dialog
+    open_plan_dialog(1)
+
+
+def test_xml_dialog_formats_of_an_nc_program(shop):
+    """표준이 요구하는 값이 없으면 무엇이 없는지 알리고, 옛 형식은 그대로 받을 수 있다."""
+    shop.put(f"{FOLDER}/NC/O1234.nc", NC_TEXT)
+    screen = Screen(_dialog_page)                        # AppTest 는 대화상자만 다시 그리지 못해, 단추로 열면 고르는 순간 닫힌다
+    screen.says("XML 로 만들 수 없습니다", "warning")
+    screen.says("T06: 게이지 길이", "markdown")
+    screen.says(f"위에서 '{OLD}' 을 고르세요", "caption")
+    assert shop.downloads == {}
+    screen.do(screen.at.radio(key="mt_xml_format_1").set_value(OLD))
+    [(file_name, content)] = shop.downloads.items()
+    assert file_name == "O1234_generated_from_NC_v1.xml" and etree.fromstring(content).get("generated_from") == "NC"
+
+    shop.ready_for_the_standard()
+    shop.downloads.clear()
+    screen = Screen(_dialog_page)
+    [(file_name, content)] = shop.downloads.items()
+    assert file_name == "O1234_generated_from_NC.xml" and read_document(content).generated_from_nc
+    screen.do(screen.at.radio(key="mt_xml_format_1").set_value(STANDARD_ONLY))
+    assert shop.downloads["O1234_generated_from_NC_standard.xml"] == strip_extension(content)
+
+
 @pytest.mark.parametrize("name, source", [("O1234.nc", "NC"), ("a.xml", "STEPNC_XML")])
 def test_xml_dialog(shop, name, source):
     shop.put(f"{FOLDER}/NC/O1234.nc", NC_TEXT) if source == "NC" else shop.put(f"{PLANS}/a.xml", PLAN)
+    shop.ready_for_the_standard()
     screen = Screen(_tree_page)
     assert shop.downloads == {}
     screen.click("mt_btn_xml_1")
     if source == "NC":
         [(file_name, content)] = shop.downloads.items()
-        assert file_name == "O1234_generated_from_NC.xml" and etree.fromstring(content).get("generated_from") == "NC"
+        assert file_name == "O1234_generated_from_NC.xml" and read_document(content).problems == []
         screen.says("사람이 만든 공정계획이 아닙니다", "caption")
     else:
-        assert shop.downloads == {"a.xml": PLAN}
+        assert shop.downloads == {"a.xml": PLAN} and not screen.at.radio                        # 원본은 형식을 고르지 않는다
         screen.says("올린 공정계획 원본입니다", "caption")
         content = PLAN
     assert screen.at.code[0].value == content.decode().rstrip() and screen.at.code[0].language == "xml"
@@ -298,11 +330,25 @@ def test_only_plans_in_the_database(shop):
     assert shop.downloads == {"a.xml": PLAN}                                              # 파일이 하나면 묶지 않는다
 
 
+def test_a_job_without_a_folder_does_not_stop_the_download(shop, monkeypatch):
+    """폴더를 모르는 Job 이 다른 Job 과 섞이면 pandas 가 그 칸을 NaN 으로 준다. 보관소에도 없는 Job 이다."""
+    import recovery_engine
+    monkeypatch.setattr(recovery_engine, "get_job_archive_files", lambda job_id: {})
+    shop.put(f"{FOLDER}/NC/O1234.nc", NC_TEXT.encode())
+    with shop.engine.begin() as conn:
+        conn.execute(text("INSERT INTO job (work_id, workplan_id) SELECT 'old', workplan_id FROM workplan"))
+    screen = Screen(_download_page)
+    screen.pick("dc_part", "Part").click("dc_btn_scope")
+    assert shop.downloads == {"O1234.nc": NC_TEXT.encode()}                               # 파일이 하나면 묶지 않는다
+    screen.pick("dc_job", 2).says("내려받을 수 있는 파일이 없습니다", "warning")
+
+
 def test_the_whole_scope(shop):
     shop.put(f"{PLANS}/a.xml", PLAN)
     shop.put(f"{FOLDER}/XML/a.xml", PLAN)
     shop.put("Synth/Part/2/NC/O1234.nc", NC_TEXT)
     shop.put("Synth/Part/3/NC/O1234.nc", OTHER_NC)
+    shop.ready_for_the_standard()
     jobs = {rel: data for rel, data in files(shop.raw).items() if "STEPNC_Plans" not in rel}
     screen = Screen(_download_page)
     screen.click("dc_btn_scope")
@@ -316,17 +362,25 @@ def test_the_whole_scope(shop):
     found = unzipped(shop)
     made = {name: found.pop(name) for name in list(found) if "_generated_from_NC" in name}
     assert set(made) == {f"{PLANS}/O1234_generated_from_NC.xml", f"{PLANS}/O1234_generated_from_NC_1.xml"}
-    assert {etree.fromstring(data).get("generated_from") for data in made.values()} == {"NC"} and len(set(made.values())) == 2
+    assert all(read_document(data).generated_from_nc for data in made.values()) and len(set(made.values())) == 2
     assert found == {**jobs, "공구 마스터.xml": tool_inserter.export_tool_master_xml()}
 
 
-def test_a_downloaded_scope_put_back_makes_no_new_plan(shop):
-    """ZIP 을 원본 폴더에 그대로 풀어도 NC 로 만든 XML 이 계획이나 Job 이 되지 않는다."""
+@pytest.mark.parametrize("fmt", ["v2", "v1"])
+def test_a_downloaded_scope_put_back_makes_no_new_plan(shop, fmt):
+    """ZIP 을 원본 폴더에 그대로 풀어도 NC 로 만든 XML 이 계획이나 Job 이 되지 않는다. 표준으로 못 적는 것은 옛 형식으로 넣고 알린다."""
     shop.put(f"{FOLDER}/NC/O1234.nc", NC_TEXT)
+    if fmt == "v2":
+        shop.ready_for_the_standard()
     screen = Screen(_download_page)
     screen.do(screen.at.checkbox(key="dc_with_generated").check()).click("dc_btn_scope")
+    assert ("기존 형식으로 넣은 것이 있습니다" in "".join(i.value for i in screen.at.info)) == (fmt == "v1")
+    if fmt == "v1":
+        screen.says("T06: 게이지 길이", "info")
     before = shop.plans(), len(shop.dump()["job"])
-    for name, data in unzipped(shop).items():
+    found = unzipped(shop)
+    assert f"{PLANS}/O1234_generated_from_NC{'_v1' if fmt == 'v1' else ''}.xml" in found
+    for name, data in found.items():
         shop.put(name, data)
     assert (shop.plans(), len(shop.dump()["job"])) == before
 

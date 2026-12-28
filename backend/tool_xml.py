@@ -1,15 +1,19 @@
 """공구(tool 테이블의 한 행) ↔ ISO 14649 공구 XML.
 
-규격은 docs/schemas/iso14649_tool_v1.xsd, 적는 규칙은 docs/iso14649_milling_xml_guideline.md 의 P1.3 · P1.4 다.
+형식이 둘이다. 드나드는 파일은 국제 표준 형식(v2, ISO 14649-111 + ISO 10303-28)이고, DB 의 tool.spec_xml 과 Job 의
+공구 스냅샷은 우리가 정한 v1 공구 태그다. 표준과 v1 을 서로 바꾸는 일은 tool_xml_v2 가 하고, 검사 · 해시 · DB 값은
+모두 v1 태그로 한다. 그래서 어느 형식으로 들어와도 같은 공구는 같은 해시다. v1 파일도 계속 읽는다.
+
+v1 규격은 docs/schemas/iso14649_tool_v1.xsd, 적는 규칙은 docs/iso14649_milling_xml_guideline.md 의 P1.3 · P1.4 다.
 
   적기   tool_dict_to_xml_element   한 행 → 공구 태그 하나 (tool.spec_xml)
-         export_tool_catalog_xml    여러 행 → <tool_catalog> 파일
-  읽기   parse_tool_catalog_xml     <tool_catalog> 파일 → 행 목록 (tool_inserter.parse_tool_master 가 부른다)
+         export_tool_catalog_xml    여러 행 → 표준 공구 파일 (fmt="v1" 이면 <tool_catalog>)
+  읽기   parse_tool_catalog_xml     공구 파일 → 행 목록 (tool_inserter.parse_tool_master 가 부른다)
          parse_single_tool_xml      공구 하나짜리 XML(채운 템플릿) → 행 하나
          validate_tool_xml          같은 검사를 하고 결과만 알려 준다
          new_tool_row               공구 종류와 입력한 글자(대시보드 '공구 추가') → 행 하나
 
-확장 영역(EXTENSION_TAGS: 인서트 · 홀더 · 추천 절삭조건)은 spec_xml 에만 있다. CSV 21개 열에는 적을 칸이 없으므로,
+확장 영역(EXTENSION_TAGS: 인서트 · 홀더 · 추천 절삭조건 · 표준 전용 값)은 spec_xml 에만 있다. CSV 21개 열에는 적을 칸이 없으므로,
 CSV · XLSX 로 공구 마스터를 바꿀 때 carry_over_extensions 가 기존 공구의 것을 새 행으로 옮긴다.
 
 lxml 이 필요하다. tool_inserter 는 이 모듈을 쓰는 자리에서 늦게 불러온다 (이 모듈이 tool_inserter 를 불러온다).
@@ -29,11 +33,14 @@ from xml_safe import canonical_sha256, element_at, read_limited, read_xml, safe_
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL_XSD_PATH = os.path.join(PROJECT_ROOT, "docs", "schemas", "iso14649_tool_v1.xsd")
-TOOL_TEMPLATE_DIR = os.path.join(PROJECT_ROOT, "docs", "schemas", "templates")
+TOOL_TEMPLATE_DIR = os.path.join(PROJECT_ROOT, "docs", "schemas", "templates")             # 표준 형식(v2)
+TOOL_TEMPLATE_V1_DIR = os.path.join(PROJECT_ROOT, "docs", "schemas", "templates_v1")
+FORMATS = ("v2", "v1")
 SCHEMA_VERSION = "1.0"
 CATALOG_TAG = "tool_catalog"
 CATALOG_STANDARD = "ISO-14649-111"
 CATALOG_MAX_BYTES = 5 * 1024 * 1024
+SINGLE_TOOL_HINT = "공구 하나를 더하려면 대시보드 '공구 마스터' 화면의 '공구 추가' 에 올리세요"
 
 # DB 의 iso14649_class ↔ 공구 태그. 분류가 없는(NULL) 재고의 태그는 _unclassified_tag() 가 고른다.
 TOOL_CLASS_TO_TAG = {cls: cls.lower() for cls in ALLOWED_CLASSES}
@@ -59,9 +66,9 @@ _GROUPS = (
 )
 _GROUP_OF = {column: group for group, _attributes, columns in _GROUPS for column in columns}
 # XML 에만 있는 확장 영역과, 묶음 · 확장 영역을 적는 순서
-EXTENSION_TAGS = ("cutting_components", "assembly", "recommended_cutting_data")
+EXTENSION_TAGS = ("cutting_components", "assembly", "recommended_cutting_data", "standard_attributes")
 _WRITING_ORDER = ("identification", "geometry", "technology", "cutting_components", "shopfloor", "assembly",
-                  "recommended_cutting_data")
+                  "recommended_cutting_data", "standard_attributes")
 # <cutting_component>(바디 없이 따로 보관하는 인서트)에 적을 수 없는 치수
 _NOT_IN_CUTTING_COMPONENT = ("cutter_diameter", "shank_diameter", "overall_length", "usable_length", "point_angle",
                              "helix_angle", "number_of_teeth")
@@ -221,33 +228,82 @@ def _document(root):
     return b'<?xml version="1.0" encoding="UTF-8"?>\n' + etree.tostring(root, encoding="UTF-8", pretty_print=True)
 
 
-def export_tool_xml(row):
-    """공구 하나의 XML(UTF-8 bytes). 맨 바깥 태그가 공구 종류다 (<endmill> 등)."""
-    return _document(_tool_element(row))
+def tool_conformance(row):
+    """공구 한 행이 표준(ISO 14649-111)의 필수 값을 채우는지. tool_xml_v2.Conformance"""
+    from tool_xml_v2 import conformance
+    return conformance(_tool_element(row))
 
 
-def export_tool_catalog_xml(rows):
-    """공구 목록을 <tool_catalog> XML(UTF-8 bytes)로. 저장된 spec_xml 을 그대로 쓰고, 없는 행만 새로 적는다."""
-    catalog = etree.Element(CATALOG_TAG, schema_version=SCHEMA_VERSION, standard=CATALOG_STANDARD)
-    catalog.extend(_tool_element(row) for row in rows)
-    return _document(catalog)
+def _standard(write, tools, standard_only):
+    """표준 형식으로 적는다. 적지 못하면 이 모듈의 오류로 바꾼다.
+
+    standard_only 면 mdb 확장을 뺀다. 표준의 필수 값이 모자란 공구는 확장에만 있으므로 함께 빠진다. 남는 공구가 하나도
+    없으면 빈 파일을 주지 않고 무엇이 모자란지 알린다.
+    """
+    from stepnc_binding import StandardXmlError, strip_extension
+    from tool_xml_v2 import COMPLETE, conformance
+    try:
+        content = write(tools)
+        if not standard_only:
+            return content
+        verdicts = [(tool, conformance(tool)) for tool in (tools if isinstance(tools, list) else [tools])]
+        if not any(verdict.status == COMPLETE for _tool, verdict in verdicts):
+            raise ToolMasterError("표준(ISO 14649-111)의 필수 값을 모두 갖춘 공구가 없어 표준 부분만 내보낼 수 없습니다.", [
+                f"{tool.findtext('identification/tool_code') or tool.findtext('identification/model_code') or tool.tag}: {verdict.told}"
+                for tool, verdict in verdicts])
+        return strip_extension(content)
+    except StandardXmlError as e:
+        raise ToolMasterError(e.summary, e.problems) from e
 
 
-def export_blank_template_xml(name):
+def _v1_has_no_standard_part(standard_only):
+    if standard_only:
+        raise ToolMasterError("옛 형식(v1)에서는 표준 부분만 떼어 낼 수 없습니다.")
+
+
+def export_tool_xml(row, fmt="v2", standard_only=False):
+    """공구 하나의 XML(UTF-8 bytes). v1 이면 맨 바깥 태그가 공구 종류다 (<endmill> 등). standard_only 면 mdb 확장을 뺀다."""
+    if fmt == "v1":
+        _v1_has_no_standard_part(standard_only)
+        return _document(_tool_element(row))
+    from tool_xml_v2 import export_tool
+    return _standard(export_tool, _tool_element(row), standard_only)
+
+
+def export_tool_catalog_xml(rows, fmt="v2", standard_only=False):
+    """공구 목록을 표준 XML(UTF-8 bytes)로. 저장된 spec_xml 을 쓰고, 없는 행만 제원으로 새로 적는다. v1 이면 <tool_catalog>.
+
+    standard_only 면 mdb 확장을 뺀다. 표준의 필수 값이 모자란 공구와 미장착 재고는 확장에만 있어 함께 빠진다.
+    """
+    if fmt == "v1":
+        _v1_has_no_standard_part(standard_only)
+        catalog = etree.Element(CATALOG_TAG, schema_version=SCHEMA_VERSION, standard=CATALOG_STANDARD)
+        catalog.extend(_tool_element(row) for row in rows)
+        return _document(catalog)
+    from tool_xml_v2 import export_catalog
+    return _standard(export_catalog, [_tool_element(row) for row in rows], standard_only)
+
+
+def export_blank_template_xml(name, fmt="v2"):
     """공구 종류 하나의 빈 XML (채워 넣을 태그만 있다). name 은 iso14649_class 나 태그 이름, None 이면 종류 미상."""
     tag = "unknown_tool" if name is None else str(name).lower()
     if tag not in TAG_TO_TOOL_CLASS:
         raise ValueError(f"정해 둔 공구 종류가 아닙니다: {name}")
-    with open(os.path.join(TOOL_TEMPLATE_DIR, f"{tag}.xml"), "rb") as f:
+    with open(os.path.join(TOOL_TEMPLATE_V1_DIR if fmt == "v1" else TOOL_TEMPLATE_DIR, f"{tag}.xml"), "rb") as f:
         return f.read()
 
 
 @lru_cache(maxsize=None)
 def template_cells(name):
     """공구 종류 하나에 적을 수 있는 칸과 템플릿에 미리 적힌 값. ((열 이름, 글자), ...) 템플릿에 적힌 순서다."""
-    tool = read_xml(export_blank_template_xml(name))
+    tool = read_xml(export_blank_template_xml(name, "v1"))
     return tuple((leaf.tag, leaf.xpath("string()").strip())
                  for group, _attributes, _columns in _GROUPS for leaf in tool.iterfind(f"{group}/*"))
+
+
+def class_columns(name):
+    """그 공구 종류의 태그에 적을 수 있는 열 이름들."""
+    return frozenset(column for column, _default in template_cells(name))
 
 
 # ---------------------------------------------------------------------------
@@ -279,6 +335,30 @@ def doubtful_cells(row):
     return []
 
 
+def _own_names(tag):
+    from tool_xml_v2 import standard_attribute_names
+    return standard_attribute_names(tag)
+
+
+def _standard_tools(content, allow_single):
+    """표준 공구 파일 → (v1 공구 태그 목록, 경고). 받을 수 없으면 ToolMasterError.
+
+    하나짜리로 만든 파일(채운 템플릿, 공구 하나 내려받기)은 allow_single 일 때만 받는다. 표준 파일은 맨 바깥 태그가 모두
+    같아서, 여기서 막지 않으면 공구 하나로 공구 마스터 전체를 바꾸게 된다.
+    """
+    from stepnc_binding import StandardXmlError
+    from tool_xml_v2 import read_tools
+    try:
+        found = read_tools(content)
+    except StandardXmlError as e:
+        raise ToolMasterError(e.summary, e.problems) from e
+    if not found.tools:
+        raise ToolMasterError("공구가 하나도 없습니다.")
+    if found.kind == "tool" and not allow_single:
+        raise ToolMasterError("공구 하나만 든 파일이라 공구 마스터 전체를 바꿀 수 없습니다.", [SINGLE_TOOL_HINT])
+    return found.tools, found.warnings
+
+
 def _read_tool(tool, seen_codes):
     """공구 태그 하나 → (행, 문제, 경고). 문제가 있으면 행은 쓰지 않는다."""
     schema = tool_schema()
@@ -294,6 +374,8 @@ def _read_tool(tool, seen_codes):
     problems += [f"{leaf.sourceline}행 {leaf.tag}: 값이 아니라 프로그램이 적은 빈 값입니다 ('{leaf.text.strip()}'). 모르는 "
                  "값이면 태그를 지우세요" for name in EXTENSION_TAGS for box in tool.iterfind(name)
                  for leaf in box.iter(etree.Element) if leaf.text and is_python_literal(leaf.text)]
+    problems += [f"{leaf.sourceline}행 {leaf.tag}: <{tool.tag}> 에는 없는 표준 속성입니다"
+                 for leaf in tool.iterfind("standard_attributes/*") if leaf.tag not in _own_names(tool.tag)]
     if all(value is None for value in row.values()):
         problems.append(f"{tool.sourceline}행 <{tool.tag}>: 값이 하나도 없는 공구입니다. 아는 값을 적거나 태그를 지우세요")
     code = row["tool_code"]
@@ -313,15 +395,19 @@ def _read_tool(tool, seen_codes):
 
 def _read_catalog(source, allow_single=False):
     """공구 XML 을 검사해 (행 목록, 경고 목록)을 돌려준다. 틀린 곳이 있으면 ToolMasterError (줄 번호 포함)."""
+    from stepnc_binding import is_standard_root
     try:
-        root = read_xml(read_limited(source, CATALOG_MAX_BYTES), remove_blank_text=True)
+        content = read_limited(source, CATALOG_MAX_BYTES)
+        root = read_xml(content, remove_blank_text=True)
     except etree.XMLSyntaxError as e:
         raise ToolMasterError("XML 문법이 틀렸습니다.", [f"{e.lineno}행: {e.msg}"])
     except ValueError as e:                                                      # 크기 상한 · DOCTYPE
         raise ToolMasterError("공구 XML 로 받을 수 없는 파일입니다.", [str(e)])
 
-    problems = []
-    if root.tag == CATALOG_TAG:
+    problems, warnings = [], []
+    if is_standard_root(root.tag):
+        tools, warnings = _standard_tools(content, allow_single)
+    elif root.tag == CATALOG_TAG:
         tools = list(root.iterchildren(etree.Element))
         if not tools:
             raise ToolMasterError("공구가 하나도 없습니다.")
@@ -335,12 +421,12 @@ def _read_catalog(source, allow_single=False):
         raise ToolMasterError("공구 XML 이 아닙니다.",
                               [f"{root.sourceline}행: 맨 바깥 태그가 공구 종류(예: <endmill>)여야 합니다 (지금은 <{root.tag}>)"])
     else:
-        hint = ". 공구 하나를 더하려면 대시보드 '공구 마스터' 화면의 '공구 추가' 에 올리세요" \
-            if root.tag in TAG_TO_TOOL_CLASS else ""
+        hint = f". {SINGLE_TOOL_HINT}" if root.tag in TAG_TO_TOOL_CLASS else ""
         raise ToolMasterError("공구 카탈로그 XML 이 아닙니다.",
-                              [f"{root.sourceline}행: 맨 바깥 태그가 <{CATALOG_TAG}> 여야 합니다 (지금은 <{root.tag}>){hint}"])
+                              [f"{root.sourceline}행: 맨 바깥 태그가 표준 형식의 iso_10303_28 이나 옛 형식의 <{CATALOG_TAG}> 여야 "
+                               f"합니다 (지금은 <{root.tag}>){hint}"])
 
-    rows, warnings, seen_codes = [], [], {}
+    rows, seen_codes = [], {}
     for tool in tools:
         if tool.tag not in TAG_TO_TOOL_CLASS:
             problems.append(f"{tool.sourceline}행 <{tool.tag}>: 정해 둔 공구 태그가 아닙니다 "
@@ -388,9 +474,10 @@ def parse_single_tool_xml(source):
     return rows[0]
 
 
-def new_tool_row(kind, cells):
+def new_tool_row(kind, cells, standard=None):
     """공구 종류(TAG_TO_TOOL_CLASS 의 태그)와 칸의 글자 {열 이름: 글자} → 공구 마스터에 넣을 행 하나.
 
+    standard 는 열이 없는 표준 속성 {이름: 글자} 이다 (나사 피치, 챔퍼 산 수 등. tool_xml_v2.standard_attribute_names).
     검사는 CSV · XML 로 올릴 때와 같다. 틀린 칸이 있으면 ToolMasterError 이고 문제마다 '열 이름: 이유' 꼴이다.
     """
     cls = TAG_TO_TOOL_CLASS[kind]
@@ -401,7 +488,13 @@ def new_tool_row(kind, cells):
     if all(cells.get(column, "") in ("", default) for column, default in template_cells(kind)):
         raise ToolMasterError("적은 값이 없습니다. 아는 값을 적어 주세요.")
     row["tool_domain"] = tool_domain_of(cls)
-    row.update(spec_xml_columns(row, extensions_from=etree.Element(kind)))      # 분류 없는 재고도 고른 종류의 태그로
+    given = etree.Element(kind)                                                 # 분류 없는 재고도 고른 종류의 태그로
+    own = {name: value.strip() for name, value in (standard or {}).items() if value.strip()}
+    if own:
+        box = etree.SubElement(given, "standard_attributes")
+        for name in sorted(own, key=_own_names(kind).index):
+            etree.SubElement(box, name).text = own[name]
+    row.update(spec_xml_columns(row, extensions_from=given))
     return row
 
 
@@ -425,13 +518,14 @@ def identity_hash(spec_xml):
     인서트 · 홀더(확장 영역)가 다르면 값이 다르다. DB 에 저장하지 않고 필요할 때 계산한다.
     """
     tool = read_xml(spec_xml, remove_blank_text=True)
-    for path in ("identification/tool_code", "shopfloor"):
+    for path in ("identification/tool_code", "shopfloor", "standard_attributes/tool_functional_length"):
         node = tool.find(path)
         if node is not None:
             node.getparent().remove(node)
-    identification = tool.find("identification")
-    if identification is not None and len(identification) == 0:
-        tool.remove(identification)
+    for name in ("identification", "standard_attributes"):
+        box = tool.find(name)
+        if box is not None and len(box) == 0:
+            tool.remove(box)
     return canonical_sha256(etree.tostring(tool, encoding="unicode"))
 
 
@@ -486,7 +580,7 @@ def extension_records(spec_xml):
     """공구의 확장 영역을 표로. {태그: [{칸 이름: 글자}, ...]}. 인서트와 소재는 하나가 한 줄이고, 없는 영역은 빠진다."""
     records = {}
     for name, node in _extensions(_stored_tool(spec_xml)).items():
-        items = [node] if name == "assembly" else node.iterchildren(etree.Element)
+        items = [node] if name in ("assembly", "standard_attributes") else node.iterchildren(etree.Element)
         records[name] = [{**item.attrib, **{leaf.tag: leaf.xpath("string()").strip()
                                             for leaf in item.iterchildren(etree.Element)}} for item in items]
     return records

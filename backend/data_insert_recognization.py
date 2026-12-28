@@ -18,15 +18,12 @@ from parsers.nc_parser import parse_nc
 from parsers.stepnc_xml_parser import parse_stepnc_xml
 from tool_inserter import ensure_vault_tool_master_xml, is_tool_master_file, sync_from_watch_folder
 from pipeline_control import is_parser_enabled, get_config
-from xml_safe import peek_root_tag
+from vault_layout import is_xml_kind
 
 
 def _is_tool_catalog(file_path):
-    """공구 마스터로 받는 XML(<tool_catalog>)인지. 이름만 맞는 다른 XML 을 가려낸다."""
-    try:
-        return file_path.lower().endswith(".xml") and peek_root_tag(file_path) == "tool_catalog"
-    except OSError:         # 아직 복사 중이거나 다른 프로그램이 쥐고 있다
-        return False
+    """공구 마스터로 받는 XML(표준 공구 파일 또는 옛 <tool_catalog>)인지. 이름만 맞는 다른 XML 을 가려낸다."""
+    return file_path.lower().endswith(".xml") and is_xml_kind(file_path, "tool_catalog")
 
 
 def files_at_startup(watch_dir):
@@ -354,7 +351,7 @@ class MachiningDataHandler(FileSystemEventHandler):
             # 읽기 전에 표시한다. 읽는 동안 파일이 다시 바뀌면 on_modified 가 표시를 지우고 한 번 더 넣는다.
             self._mark_processed(file_path_norm)
             if file_extension == '.xml' and not _is_tool_catalog(file_path_norm):
-                print(f"[경고] 맨 바깥 태그가 <tool_catalog> 인 XML 만 공구 마스터로 반영합니다. "
+                print(f"[경고] ISO 14649-111 공구 파일이나 옛 형식(<tool_catalog>)의 XML 만 공구 마스터로 반영합니다. "
                       f"이 파일은 처리하지 않았습니다: {file_path_norm}")
                 return
             sync_from_watch_folder(file_path_norm)

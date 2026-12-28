@@ -314,6 +314,41 @@
     </xs:sequence>
   </xs:complexType>
 
+  <xs:complexType name="StandardAttributesType">
+    <xs:annotation>
+      <xs:documentation xml:lang="ko">ISO 14649-111 이 공구 종류에 따라 요구하는데 tool 테이블에 열이 없는 값 (v3.3.8). 태그 이름은 표준의 속성 이름과
+      같다. 표준 XML(v2)로 내보낼 때 쓴다. 종류에 맞지 않는 칸은 backend/tool_xml.py 가 거부한다. 단위: mm, deg, 초.</xs:documentation>
+    </xs:annotation>
+    <xs:all>
+      <xs:element name="tool_functional_length" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="tool_cutting_edge_angle" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="minimum_cutting_diameter" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="taper_angle" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="diameters" type="DecimalListType" minOccurs="0"/>
+      <xs:element name="step_length" type="DecimalListType" minOccurs="0"/>
+      <xs:element name="cutting_width" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="included_angle" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="cutter_width" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="thread_form_type" type="ThreadFormType" minOccurs="0"/>
+      <xs:element name="thread_size" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="thread_pitch" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="taper_thread_count" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="taper_length" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="drill_length" type="NonNegativeDecimal" minOccurs="0"/>
+      <xs:element name="retract_movement_forbidden" type="xs:boolean" minOccurs="0"/>
+      <xs:element name="expected_tool_life" type="NonNegativeDecimal" minOccurs="0"/>
+    </xs:all>
+  </xs:complexType>
+  <xs:simpleType name="DecimalListType">
+    <xs:restriction>
+      <xs:simpleType><xs:list itemType="NonNegativeDecimal"/></xs:simpleType>
+      <xs:minLength value="1"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="ThreadFormType">
+    <xs:restriction base="xs:token"><xs:minLength value="1"/><xs:maxLength value="50"/></xs:restriction>
+  </xs:simpleType>
+
   <!-- 2.2 공구 종류별 치수 -->
   <xs:attributeGroup name="GeometryUnits">
     <xs:attribute name="unit" type="xs:token" fixed="mm"/>
@@ -467,6 +502,7 @@
           <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
           <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
           <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+          <xs:element name="standard_attributes" type="StandardAttributesType" minOccurs="0"/>
         </xs:all>
       </xs:extension>
     </xs:complexContent>
@@ -485,6 +521,7 @@
           <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
           <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
           <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+          <xs:element name="standard_attributes" type="StandardAttributesType" minOccurs="0"/>
         </xs:all>
       </xs:extension>
     </xs:complexContent>
@@ -503,6 +540,7 @@
           <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
           <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
           <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+          <xs:element name="standard_attributes" type="StandardAttributesType" minOccurs="0"/>
         </xs:all>
       </xs:extension>
     </xs:complexContent>
@@ -520,6 +558,7 @@
           <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
           <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
           <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+          <xs:element name="standard_attributes" type="StandardAttributesType" minOccurs="0"/>
         </xs:all>
       </xs:extension>
     </xs:complexContent>
@@ -538,6 +577,7 @@
           <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
           <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
           <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+          <xs:element name="standard_attributes" type="StandardAttributesType" minOccurs="0"/>
         </xs:all>
       </xs:extension>
     </xs:complexContent>
@@ -555,6 +595,7 @@
           <xs:element name="shopfloor" type="ShopfloorType" minOccurs="0"/>
           <xs:element name="assembly" type="AssemblyType" minOccurs="0"/>
           <xs:element name="recommended_cutting_data" type="RecommendedCuttingDataType" minOccurs="0"/>
+          <xs:element name="standard_attributes" type="StandardAttributesType" minOccurs="0"/>
         </xs:all>
       </xs:extension>
     </xs:complexContent>

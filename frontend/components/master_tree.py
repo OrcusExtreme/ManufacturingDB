@@ -3,7 +3,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from .common import load_data
+from .common import XML_FORMAT_HELP, XML_FORMATS, load_data
 from .toolpath_view import render_toolpath
 from cad_viewer_component import render_cad_viewer
 from natural_sort import natural_sort_frame, natural_sorted  # noqa: E402  (common 이 backend 를 sys.path 에 올린다)
@@ -170,20 +170,25 @@ def workplan_title(row):
 
 
 @st.dialog("STEP-NC XML", width="large", icon=":material/code:")
-def open_plan_dialog(workplan_id):
+def open_plan_dialog(workplan_id, is_plan=False):
+    """Workplan 의 XML. 올린 공정계획(is_plan)은 원본 그대로라 형식을 고르지 않는다."""
     from DB.database import SessionLocal
     from parsers.stepnc_xml_parser import StepNcPlanError, export_file
 
+    names = list(XML_FORMATS)
+    chosen = names[0] if is_plan else st.radio("XML 형식", names, horizontal=True, key=f"mt_xml_format_{workplan_id}", help=XML_FORMAT_HELP)
     try:
         with SessionLocal() as db:
-            plan = export_file(db, workplan_id)
+            plan = export_file(db, workplan_id, **XML_FORMATS[chosen])
     except StepNcPlanError as e:
         st.warning(f"XML 로 만들 수 없습니다 — {e.summary}", icon=":material/warning:")
         if e.problems:
             st.markdown("\n".join(f"- {problem}" for problem in e.problems))
+        if not is_plan and XML_FORMATS[chosen]["fmt"] != "v1":
+            st.caption(f"빠진 값을 공구 마스터나 부품 정보에 적으면 표준 형식으로 받을 수 있습니다. 지금 필요하면 위에서 '{names[-1]}' 을 고르세요.")
         return
     st.caption("올린 공정계획 원본입니다." if plan.plan_source == 'STEPNC_XML' else
-               "NC 에서 읽은 값으로 만든 XML 입니다 (`generated_from=\"NC\"`). 사람이 만든 공정계획이 아닙니다.")
+               "NC 에서 읽은 값으로 만든 XML 입니다 (`generated from NC`). 사람이 만든 공정계획이 아닙니다.")
     st.download_button(f"{plan.file_name} 내려받기", data=plan.content, file_name=plan.file_name, mime="application/xml",
                        icon=":material/download:", type="primary", key=f"mt_btn_xml_download_{workplan_id}")
     shown = plan.content.decode("utf-8", errors="replace")
@@ -252,12 +257,12 @@ def _render_workplan(wp_row, stock):
     c_path, c_button = st.columns([3, 1.3], vertical_alignment="center")
     with c_path:
         if is_plan:
-            st.write(f"**공정계획 파일:** `{wp_row['stepnc_xml_raw_path'] or '-'}`")
+            st.write(f"**공정계획 파일:** `{_text(wp_row['stepnc_xml_raw_path']) or '-'}`")
         if not is_plan or _text(wp_row['nc_raw_path']):
-            st.write(f"**NC File Path:** `{wp_row['nc_raw_path']}`")
+            st.write(f"**NC File Path:** `{_text(wp_row['nc_raw_path']) or '-'}`")
     with c_button:
         if st.button("STEP-NC XML 보기 / 다운로드", key=f"mt_btn_xml_{wp_id}", width="stretch", icon=":material/code:"):
-            open_plan_dialog(wp_id)
+            open_plan_dialog(wp_id, is_plan)
 
     ws_df = load_data(WORKINGSTEP_QUERY, params={"wp": wp_id})
     if ws_df.empty:

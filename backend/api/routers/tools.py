@@ -1,4 +1,4 @@
-from typing import Annotated, List, Optional
+from typing import Annotated, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session, undefer
 
@@ -10,6 +10,8 @@ from tool_codes import canonical_tool_code
 
 router = APIRouter(tags=["Tools"])
 XML_TYPE = "application/xml; charset=utf-8"
+XmlFormat = Annotated[Literal["v2", "v1"], Query(alias="format", description="v2: 국제 표준 형식 (ISO 14649-111 · ISO 10303-28). v1: V3.3.7 까지의 형식")]
+StandardOnly = Annotated[bool, Query(description="mdb 확장을 뺀 순수 표준 부분만 받기 (v2 에서만). 표준의 필수 값이 모자란 공구와 미장착 재고는 빠집니다")]
 
 @router.get("/tools")
 def list_tools(
@@ -47,35 +49,41 @@ def list_tools(
 
 # 아래 둘은 /tools/{tool_id} 보다 먼저 등록한다. 뒤에 두면 'export' 를 공구 번호로 읽으려다 422 가 된다.
 @router.get("/tools/export/xml", response_class=Response, responses={200: {"content": {"application/xml": {}}}})
-def export_tool_master(db: Session = Depends(get_db)):
-    """공구 마스터 전체를 ISO 14649 <tool_catalog> XML 로 내려받습니다. 대시보드에 그대로 다시 올릴 수 있습니다."""
-    from tool_inserter import ToolMasterError, export_tool_master_xml
+def export_tool_master(fmt: XmlFormat = "v2", standard_only: StandardOnly = False, db: Session = Depends(get_db)):
+    """공구 마스터 전체를 ISO 14649-111 표준 XML 로 내려받습니다. 대시보드에 그대로 다시 올릴 수 있습니다.
+
+    표준에 자리가 없는 값과, 표준의 필수 값이 모자란 공구는 mdb:extension 에 들어 있습니다. standard_only=true 면 그 부분을 뺍니다.
+    """
+    from tool_inserter import STANDARD_ONLY_FILENAME, ToolMasterError, export_tool_master_xml
     try:
-        content = export_tool_master_xml(conn=db.connection())
+        content = export_tool_master_xml(conn=db.connection(), fmt=fmt, standard_only=standard_only)
     except ToolMasterError as e:
         raise HTTPException(status_code=409, detail=" ".join([e.summary, *e.problems]))
-    return Response(content, media_type=XML_TYPE, headers={"Content-Disposition": attachment("공구 마스터.xml")})
+    return Response(content, media_type=XML_TYPE, headers={"Content-Disposition": attachment(STANDARD_ONLY_FILENAME if standard_only else "공구 마스터.xml")})
 
 @router.get("/tools/templates/{iso14649_class}", response_class=Response, responses={200: {"content": {"application/xml": {}}}})
-def get_tool_template(iso14649_class: str):
+def get_tool_template(iso14649_class: str, fmt: XmlFormat = "v2"):
     """공구 종류 하나의 빈 XML 템플릿을 내려받습니다 (endmill, twist_drill, touch_probe, cutting_component, unknown_tool 등)."""
     from tool_xml import export_blank_template_xml
     try:
-        content = export_blank_template_xml(iso14649_class)
+        content = export_blank_template_xml(iso14649_class, fmt)
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     return Response(content, media_type=XML_TYPE, headers={"Content-Disposition": attachment(f"{iso14649_class.lower()}.xml")})
 
 @router.get("/tools/{tool_id}/xml", response_class=Response, responses={200: {"content": {"application/xml": {}}}})
-def get_tool_xml(tool_id: int, db: Session = Depends(get_db)):
-    """공구 하나의 ISO 14649 XML(<endmill>, <twist_drill> 등)을 조회합니다. 인서트·홀더·추천 절삭조건까지 들어 있습니다."""
+def get_tool_xml(tool_id: int, fmt: XmlFormat = "v2", standard_only: StandardOnly = False, db: Session = Depends(get_db)):
+    """공구 하나의 ISO 14649-111 표준 XML 을 조회합니다. 인서트 · 홀더 · 추천 절삭조건은 mdb:extension 에 들어 있습니다.
+
+    표준의 필수 값이 모자란 공구는 mdb:extension 에만 적히고, standard_only=true 면 409 와 모자란 값을 돌려줍니다.
+    """
     tool = db.query(Tool).options(undefer(Tool.spec_xml)).filter(Tool.tool_id == tool_id).first()
     if not tool:
         raise HTTPException(status_code=404, detail="공구를 찾을 수 없습니다.")
     from tool_inserter import ToolMasterError
     from tool_xml import export_tool_xml
     try:
-        content = export_tool_xml({c.name: getattr(tool, c.name) for c in Tool.__table__.columns})
+        content = export_tool_xml({c.name: getattr(tool, c.name) for c in Tool.__table__.columns}, fmt, standard_only)
     except ToolMasterError as e:
         raise HTTPException(status_code=409, detail=" ".join([e.summary, *e.problems]))
     return Response(content, media_type=XML_TYPE)

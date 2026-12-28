@@ -12,7 +12,7 @@ import pandas as pd
 import streamlit as st
 from sqlalchemy import text
 
-from .common import engine, load_data, per_upload
+from .common import engine, load_data, per_upload, records
 from .master_tree import stock_text, tool_text, workingstep_table
 
 import job_layout  # noqa: E402  (common 이 backend 를 sys.path 에 올린 뒤에 불러온다)
@@ -57,7 +57,7 @@ def _show_error(error):
 
 def _registered_plans(project_name, part_name):
     """부품에 등록된 공정계획 {workplan_id: 행}. 프로그램 이름의 자연 정렬 순서."""
-    rows = load_data("""
+    rows = records(load_data("""
         SELECT w.workplan_id, w.program_code, w.setup_name, w.plan_version, w.plan_xml_hash, a.stepnc_xml_raw_path,
                COUNT(j.job_id) AS jobs
         FROM workplan w
@@ -67,7 +67,7 @@ def _registered_plans(project_name, part_name):
         WHERE p.project_code = :project AND p.part_name = :part AND w.plan_source = 'STEPNC_XML'
         GROUP BY w.workplan_id, w.program_code, w.setup_name, w.plan_version, w.plan_xml_hash, a.stepnc_xml_raw_path
         ORDER BY w.workplan_id
-    """, params={"project": project_name, "part": part_name}).to_dict("records")
+    """, params={"project": project_name, "part": part_name}))
     return {int(row["workplan_id"]): row for row in natural_sorted(rows, key=lambda row: row["program_code"])}
 
 
@@ -254,7 +254,7 @@ def render_plan_registration(project_name, part_name):
     if message:
         st.success(message, icon=":material/check_circle:")
         _show_notices(notes)
-    upload = st.file_uploader("공정계획 XML (.xml, `<step_nc_plan>`)", type=["xml"], key="uploader_plan_only")
+    upload = st.file_uploader("공정계획 XML (.xml, ISO 14649 표준 또는 기존 `<step_nc_plan>`)", type=["xml"], key="uploader_plan_only")
     if upload is None:
         st.caption("가공하기 전에 계획을 넣어 두면, 나중에 가공 데이터를 올릴 때 이 계획을 골라 NC 없이도 Job 을 만들 수 있습니다.")
         return

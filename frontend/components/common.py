@@ -23,11 +23,30 @@ from vault_manager import RAW_DATA_ROOT as RAW_DATA_DIR  # noqa: E402  경로 �
 ensure_schema(verbose=False)
 
 
+# XML 을 내려받을 때 고르는 형식: 화면의 이름 -> 내보내는 함수에 줄 값
+XML_FORMATS = {
+    "ISO 14649 표준": {"fmt": "v2"},
+    "표준만 (mdb 확장 제외)": {"fmt": "v2", "standard_only": True},
+    "기존 형식 (v3.3.7 까지)": {"fmt": "v1"},
+}
+XML_FORMAT_HELP = ("ISO 14649-10 · 11 · 111 을 ISO 10303-28 XML 로 적습니다. 표준에 자리가 없는 연구실 값은 파일 끝의 `mdb:extension` 에만 "
+                   "들어 있어, 그 부분을 떼어 내도 표준에 맞는 파일입니다.")
+
+
 @st.cache_data(ttl=60)
 def load_data(query, params=None):
     if params:
         return pd.read_sql(text(query), con=engine, params=params)
     return pd.read_sql(text(query), con=engine)
+
+
+def records(frame):
+    """행마다 dict 하나. 빈 칸은 모두 None 이다.
+
+    pandas 3 은 글자 열의 NULL 을 NaN 으로 준다. NaN 은 참이라 `값 or ""` 나 `if 값` 이 걸러 내지 못하고, 빈 칸이 있는 행과
+    없는 행이 섞일 때만 드러난다. 화면에서 행을 하나씩 다룰 때는 이 함수를 쓴다.
+    """
+    return [{name: None if pd.isna(value) else value for name, value in row.items()} for row in frame.to_dict("records")]
 
 
 def per_upload(slot, upload, compute, keep=4, spinner=None):

@@ -6,7 +6,8 @@
     python backend/tests/verify_stepnc_plan.py
 
 검사 항목
-  1. 실제 DB 의 모든 NC Workplan 을 공정계획 XML 로 내보내면 규격에 맞고, 다시 읽은 워킹스텝 20개 열이 DB 와 같다
+  1. 실제 DB 의 모든 NC Workplan 을 공정계획 XML 로 내보내면 규격에 맞고, 다시 읽은 워킹스텝 20개 열이 DB 와 같다.
+     ISO 14649 표준 형식으로는 표준에 맞는 파일이 나오거나, 모자란 값의 목록과 함께 거부된다
   2. 실제 부품과 같은 이름 · 같은 프로그램의 공정계획을 넣어도 원래 있던 Workplan · Job · 워킹스텝이 그대로다
   3. 같은 계획을 두 곳에서 동시에 넣어도 한 행만 생긴다
   4. 공정계획 시험 전부를 인메모리 SQLite 대신 MySQL 로 돌린다: 적재(파일 도착 순서 24가지 포함), 복원 · 복구 ZIP · 무결성,
@@ -39,6 +40,7 @@ from sqlalchemy.orm import sessionmaker
 import DB.database as dbmod
 import parsers.stepnc_xml_parser as sp
 import test_stepnc_xml_parser as cases
+import verify_iso14649_conformance as standard
 from DB.database import Base
 from DB.models import Workplan
 from xml_safe import safe_xml_parser
@@ -46,7 +48,7 @@ from xml_safe import safe_xml_parser
 SCRATCH = f"orcus_stepnc_selftest_{os.getpid()}"
 COPIED = ("part", "tool", "workplan", "workingstep", "job", "job_tool_assignment", "workplan_file_archive")
 PLAN_TESTS = ("test_stepnc_xml_parser", "test_stepnc_recovery", "test_stepnc_preview", "test_plan_screens", "test_plan_views",
-              "test_api_xml_endpoints")
+              "test_api_xml_endpoints", "test_stepnc_plan_v2")
 live_engine = dbmod.engine
 LIVE_DB = live_engine.url.database
 assert LIVE_DB and LIVE_DB != SCRATCH
@@ -121,12 +123,20 @@ def with_live_rows():
             plans = [(w.workplan_id, w.program_code, w.part.project_code, w.part.part_name)
                      for w in db.query(Workplan).filter_by(plan_source="NC") if w.workingsteps]
             for workplan_id, program, _project, _part in plans:
-                root = etree.fromstring(sp.export_workplan_to_stepnc_xml(db, workplan_id), safe_xml_parser())
+                root = etree.fromstring(sp.export_workplan_to_stepnc_xml(db, workplan_id, "v1"), safe_xml_parser())
                 stored = [{c: s[c] for c in columns} for s in shop.steps(workplan_id)]
                 again = [{c: s[c] for c in columns} for s in sp.steps_from_plan(root)]
                 tools = len(root.findall("operations/*/tool_reference/*/identification"))
                 check(f"Workplan {workplan_id} ({program}): 워킹스텝 {len(stored)}개가 규격 검사와 왕복을 통과 "
                       f"(공구 제원을 함께 적은 스텝 {tools}개)", sp._schema_problems(root) == [] and stored == again)
+                try:
+                    data = sp.export_workplan_to_stepnc_xml(db, workplan_id)
+                except sp.StepNcPlanError as e:
+                    check(f"Workplan {workplan_id} ({program}): 표준 형식은 모자란 값을 알리고 거부 {e.problems}", len(e.problems) > 0)
+                    continue
+                wrong = [p for pure in (data, standard.without_mdb(data)) for look in (standard.express().check, standard.references)
+                         for p in look(etree.fromstring(pure)).problems] + standard.xsd(etree.fromstring(standard.without_mdb(data))).problems
+                check(f"Workplan {workplan_id} ({program}): 표준 형식이 mdb 를 떼어도 표준에 맞음", wrong == [], wrong[:3])
         if not plans:
             print("  --   워킹스텝이 있는 NC Workplan 이 없습니다")
         check("내보내기는 DB 를 바꾸지 않음", snapshot(scratch) == before)
@@ -134,7 +144,7 @@ def with_live_rows():
         print("\n[2] 같은 부품 · 같은 프로그램의 공정계획")
         for workplan_id, program, project, part in plans:
             with shop.Session() as db:
-                data = sp.export_workplan_to_stepnc_xml(db, workplan_id).replace(b' generated_from="NC"', b"")
+                data = sp.export_workplan_to_stepnc_xml(db, workplan_id, "v1").replace(b' generated_from="NC"', b"")
             shop.put(f"{project}/{part}/STEPNC_Plans/{workplan_id}.xml", data)
             shop.put(f"{project}/{part}/STEPNC_Plans/{workplan_id}.xml", data)
             after = snapshot(scratch)

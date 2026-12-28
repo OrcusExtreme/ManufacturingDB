@@ -1,25 +1,29 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<touch_probe schema_version="1.0" domain="MILLING">
-  <identification>
-    <!-- 미장착 재고면 tool_code 태그 삭제 -->
-    <tool_code></tool_code>
-    <manufacturer></manufacturer>
-    <model_code></model_code>
-    <hand_of_cut>NEUTRAL</hand_of_cut>
-  </identification>
-  <geometry unit="mm" angle_unit="deg">
-    <cutter_diameter></cutter_diameter>   <!-- 장착 시 필수: 스타일러스 볼 직경 (mm) -->
-    <shank_diameter></shank_diameter>
-    <overall_length></overall_length>
-    <usable_length></usable_length>
-    <number_of_teeth>0</number_of_teeth>
-  </geometry>
-  <technology>
-    <coolant_through></coolant_through>   <!-- true / false -->
-  </technology>
-  <shopfloor>
-    <stock_count></stock_count>
-    <gauge_length></gauge_length>
-    <memo></memo>
-  </shopfloor>
-</touch_probe>
+<exp:iso_10303_28 xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:mdb="urn:x-manufacturingdb:iso14649-extension:2" xmlns:m10="urn:iso10303-28:schema/Machining_schema" xmlns:m111="urn:iso10303-28:schema/Milling_machine_tool_schema" version="2.0">
+  <exp:header>
+    <exp:name>touch_probe template</exp:name>
+    <exp:preprocessor_version>ManufacturingDB</exp:preprocessor_version>
+    <exp:originating_system>ManufacturingDB</exp:originating_system>
+  </exp:header>
+  <m111:uos id="UOS1" express="urn:iso10303-28:express/Milling_machine_tool_schema">   <!-- 모르는 값은 태그째 지우세요. '필수' 를 하나라도 지우면 공구 마스터에는 들어가지만 표준 공구로 내보낼 수 없습니다 -->
+    <m10:Touch_probe id="TOOL1">
+      <Its_id></Its_id>   <!-- 필수: T번호 (예: T06). 미장착 재고면 비워 두세요 -->
+    </m10:Touch_probe>
+  </m111:uos>
+  <mdb:extension schema_version="2.0" kind="tool">
+    <mdb:tool ref="TOOL1" tool_class="TOUCH_PROBE" domain="MILLING">   <!-- 모르는 값은 태그째 지우세요 -->
+      <mdb:manufacturer></mdb:manufacturer>   <!-- 제조사 -->
+      <mdb:model_code></mdb:model_code>   <!-- 형번 -->
+      <mdb:hand_of_cut>NEUTRAL</mdb:hand_of_cut>   <!-- 절삭 방향: RIGHT · LEFT · NEUTRAL -->
+      <mdb:cutter_diameter></mdb:cutter_diameter>   <!-- 장착 시 필수: 직경 (mm) -->
+      <mdb:shank_diameter></mdb:shank_diameter>   <!-- 생크 지름 (mm) -->
+      <mdb:overall_length></mdb:overall_length>   <!-- 전장 (mm) -->
+      <mdb:usable_length></mdb:usable_length>   <!-- 유효 길이 (mm) -->
+      <mdb:number_of_teeth>0</mdb:number_of_teeth>   <!-- 장착 시 필수: 날 수 -->
+      <mdb:coolant_through></mdb:coolant_through>   <!-- 내부 급유: true · false -->
+      <mdb:stock_count></mdb:stock_count>   <!-- 재고 -->
+      <mdb:gauge_length></mdb:gauge_length>   <!-- 게이지 길이 (mm) -->
+      <mdb:memo></mdb:memo>   <!-- 비고 -->
+    </mdb:tool>
+  </mdb:extension>
+</exp:iso_10303_28>

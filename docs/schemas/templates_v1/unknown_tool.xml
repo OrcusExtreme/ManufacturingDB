@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<unknown_tool schema_version="1.0" domain="UNKNOWN">
+  <identification>
+    <!-- 분류가 없는 재고라 매거진 번호(tool_code)를 가질 수 없다. 모르는 값은 태그를 삭제 -->
+    <manufacturer></manufacturer>
+    <model_code></model_code>
+    <hand_of_cut></hand_of_cut>   <!-- RIGHT / LEFT / NEUTRAL, 모르면 태그 삭제 -->
+  </identification>
+  <geometry unit="mm" angle_unit="deg">
+    <cutter_diameter></cutter_diameter>   <!-- mm -->
+    <shank_diameter></shank_diameter>
+    <cutting_edge_length></cutting_edge_length>
+    <overall_length></overall_length>
+    <usable_length></usable_length>
+    <corner_radius></corner_radius>       <!-- mm -->
+    <point_angle></point_angle>           <!-- deg -->
+    <approach_angle></approach_angle>     <!-- deg -->
+    <helix_angle></helix_angle>           <!-- deg -->
+    <number_of_teeth></number_of_teeth>
+  </geometry>
+  <technology>
+    <tool_material></tool_material>
+    <coating_type></coating_type>
+    <coolant_through></coolant_through>   <!-- true / false -->
+  </technology>
+  <shopfloor>
+    <stock_count></stock_count>
+    <gauge_length></gauge_length>
+    <memo></memo>
+  </shopfloor>
+</unknown_tool>

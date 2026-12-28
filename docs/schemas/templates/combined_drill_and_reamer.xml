@@ -1,31 +1,49 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<combined_drill_and_reamer schema_version="1.0" domain="MILLING">
-  <identification>
-    <!-- 미장착 재고면 tool_code 태그 삭제 -->
-    <tool_code></tool_code>
-    <manufacturer></manufacturer>
-    <model_code></model_code>
-    <hand_of_cut>RIGHT</hand_of_cut>
-  </identification>
-  <geometry unit="mm" angle_unit="deg">
-    <cutter_diameter></cutter_diameter>   <!-- 장착 시 필수 (mm) -->
-    <shank_diameter></shank_diameter>
-    <cutting_edge_length></cutting_edge_length>
-    <overall_length></overall_length>
-    <usable_length></usable_length>
-    <point_angle></point_angle>           <!-- deg -->
-    <approach_angle></approach_angle>     <!-- deg -->
-    <helix_angle></helix_angle>           <!-- deg -->
-    <number_of_teeth></number_of_teeth>   <!-- 장착 시 필수 -->
-  </geometry>
-  <technology>
-    <tool_material></tool_material>
-    <coating_type></coating_type>
-    <coolant_through></coolant_through>   <!-- true / false -->
-  </technology>
-  <shopfloor>
-    <stock_count></stock_count>
-    <gauge_length></gauge_length>
-    <memo></memo>
-  </shopfloor>
-</combined_drill_and_reamer>
+<exp:iso_10303_28 xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:mdb="urn:x-manufacturingdb:iso14649-extension:2" xmlns:m10="urn:iso10303-28:schema/Machining_schema" xmlns:m111="urn:iso10303-28:schema/Milling_machine_tool_schema" version="2.0">
+  <exp:header>
+    <exp:name>combined_drill_and_reamer template</exp:name>
+    <exp:preprocessor_version>ManufacturingDB</exp:preprocessor_version>
+    <exp:originating_system>ManufacturingDB</exp:originating_system>
+  </exp:header>
+  <m111:uos id="UOS1" express="urn:iso10303-28:express/Milling_machine_tool_schema">   <!-- 모르는 값은 태그째 지우세요. '필수' 를 하나라도 지우면 공구 마스터에는 들어가지만 표준 공구로 내보낼 수 없습니다 -->
+    <m111:Combined_drill_and_reamer id="TOOL1">
+      <Its_id></Its_id>   <!-- 필수: T번호 (예: T06). 미장착 재고면 비워 두세요 -->
+      <Its_cutting_edges>
+        <m111:Cutting_component>
+          <Tool_functional_length></Tool_functional_length>   <!-- 필수: 게이지면에서 날끝까지 길이 (mm). 보통 게이지 길이와 같습니다 -->
+          <Its_material>
+            <m10:Material>
+              <Standard_identifier></Standard_identifier>   <!-- 재질의 규격 이름. 비워 두어도 됩니다 -->
+              <Material_identifier></Material_identifier>   <!-- 재질. 비워 두어도 됩니다 -->
+              <Material_property/>
+            </m10:Material>
+          </Its_material>
+          <Expected_tool_life></Expected_tool_life>   <!-- 예상 수명 (초) -->
+        </m111:Cutting_component>
+      </Its_cutting_edges>
+      <Overall_assembly_length></Overall_assembly_length>   <!-- 필수: 게이지 길이 (mm) -->
+      <Effective_cutting_diameter></Effective_cutting_diameter>   <!-- 필수: 직경 (mm) -->
+      <Maximum_depth_of_cut></Maximum_depth_of_cut>   <!-- 필수: 날장 (mm) -->
+      <Hand_of_cut>right</Hand_of_cut>   <!-- 절삭 방향: left · neutral · right -->
+      <Coolant_through_tool></Coolant_through_tool>   <!-- 내부 급유: true · false -->
+      <Taper_length></Taper_length>   <!-- 필수: 챔퍼 길이 (mm) -->
+      <Drill_length></Drill_length>   <!-- 필수: 드릴부 길이 (mm) -->
+    </m111:Combined_drill_and_reamer>
+  </m111:uos>
+  <mdb:extension schema_version="2.0" kind="tool">
+    <mdb:tool ref="TOOL1" tool_class="COMBINED_DRILL_AND_REAMER" domain="MILLING">   <!-- 모르는 값은 태그째 지우세요 -->
+      <mdb:manufacturer></mdb:manufacturer>   <!-- 제조사 -->
+      <mdb:model_code></mdb:model_code>   <!-- 형번 -->
+      <mdb:shank_diameter></mdb:shank_diameter>   <!-- 생크 지름 (mm) -->
+      <mdb:overall_length></mdb:overall_length>   <!-- 전장 (mm) -->
+      <mdb:usable_length></mdb:usable_length>   <!-- 유효 길이 (mm) -->
+      <mdb:point_angle></mdb:point_angle>   <!-- 선단각 (도) -->
+      <mdb:approach_angle></mdb:approach_angle>   <!-- 진입각 (도) -->
+      <mdb:helix_angle></mdb:helix_angle>   <!-- 비틀림각 (도) -->
+      <mdb:number_of_teeth></mdb:number_of_teeth>   <!-- 장착 시 필수: 날 수 -->
+      <mdb:coating_type></mdb:coating_type>   <!-- 코팅 -->
+      <mdb:stock_count></mdb:stock_count>   <!-- 재고 -->
+      <mdb:memo></mdb:memo>   <!-- 비고 -->
+    </mdb:tool>
+  </mdb:extension>
+</exp:iso_10303_28>

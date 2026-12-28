@@ -1,0 +1,459 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  밀링 공정계획 예제 (표준 형식: ISO 14649-10 · 11 · 111 을 ISO 10303-28 XML 로 적은 것)
+
+  NC 프로그램 O0911(부품 DB_Test, 121 x 101 x 28 소재에 폭 20 · 깊이 2 슬롯 두 개, T06 Ø12)에서 만들었다. 좌표 · 회전수 ·
+  이송 · 절입은 NC 와 같다. 공구의 게이지 길이(120.5)와 날장(30)은 적는 방법을 보이려는 예시 값이라 실제 값이 아니다.
+
+  맨 끝의 mdb:extension 은 표준에 자리가 없는 연구실 값이다. 통째로 지워도 표준에 맞는 파일이고, 그대로 등록할 수 있다.
+-->
+<exp:iso_10303_28 xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:mdb="urn:x-manufacturingdb:iso14649-extension:2" xmlns:m10="urn:iso10303-28:schema/Machining_schema" xmlns:m11="urn:iso10303-28:schema/Milling_schema" xmlns:m111="urn:iso10303-28:schema/Milling_machine_tool_schema" xmlns:geo="urn:iso10303-28:schema/Geometry_schema" xmlns:gms="urn:iso10303-28:schema/Geometric_model_schema" version="2.0">
+  <exp:header>
+    <exp:name>O0911</exp:name>
+    <exp:preprocessor_version>ManufacturingDB</exp:preprocessor_version>
+    <exp:originating_system>ManufacturingDB</exp:originating_system>
+  </exp:header>
+  <m11:uos id="UOS1" express="urn:iso10303-28:express/Milling_schema">
+    <m10:Project id="PROJECT1">
+      <Its_id>O0911</Its_id>
+      <Main_workplan>
+        <m10:Workplan ref="PLAN1" xsi:nil="true"/>
+      </Main_workplan>
+      <Its_workpieces>
+        <m10:Workpiece ref="WP1" xsi:nil="true"/>
+      </Its_workpieces>
+    </m10:Project>
+    <m10:Workpiece id="WP1">
+      <Its_id>DB_Test</Its_id>
+      <Its_material>
+        <m10:Material>
+          <Standard_identifier></Standard_identifier>
+          <Material_identifier>AL6061</Material_identifier>
+          <Material_property/>
+        </m10:Material>
+      </Its_material>
+      <Its_bounding_geometry>
+        <gms:Block>
+          <Name></Name>
+          <Position>
+            <geo:Axis2_placement_3d>
+              <Name></Name>
+              <Location>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 0.0 -28.0</Coordinates>
+                </geo:Cartesian_point>
+              </Location>
+            </geo:Axis2_placement_3d>
+          </Position>
+          <X>121.0</X>
+          <Y>101.0</Y>
+          <Z>28.0</Z>
+        </gms:Block>
+      </Its_bounding_geometry>
+      <Clamping_positions/>
+    </m10:Workpiece>
+    <m10:Setup id="SETUP1">
+      <Its_id>SETUP1</Its_id>
+      <Its_secplane>
+        <geo:Plane>
+          <Name></Name>
+          <Position>
+            <geo:Axis2_placement_3d>
+              <Name></Name>
+              <Location>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 0.0 5.0</Coordinates>
+                </geo:Cartesian_point>
+              </Location>
+            </geo:Axis2_placement_3d>
+          </Position>
+        </geo:Plane>
+      </Its_secplane>
+      <Its_workpiece_setup>
+        <m10:Workpiece_setup>
+          <Its_workpiece>
+            <m10:Workpiece ref="WP1" xsi:nil="true"/>
+          </Its_workpiece>
+          <Its_origin>
+            <geo:Axis2_placement_3d>
+              <Name></Name>
+              <Location>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 0.0 0.0</Coordinates>
+                </geo:Cartesian_point>
+              </Location>
+            </geo:Axis2_placement_3d>
+          </Its_origin>
+          <Its_instructions/>
+        </m10:Workpiece_setup>
+      </Its_workpiece_setup>
+    </m10:Setup>
+    <m10:Workplan id="PLAN1">
+      <Its_id>PLAN1</Its_id>
+      <Its_elements>
+        <m10:Machining_workingstep ref="WS01" xsi:nil="true"/>
+        <m10:Machining_workingstep ref="WS02" xsi:nil="true"/>
+      </Its_elements>
+      <Its_setup>
+        <m10:Setup ref="SETUP1" xsi:nil="true"/>
+      </Its_setup>
+    </m10:Workplan>
+    <m111:Endmill id="T06">
+      <Its_id>T06</Its_id>
+      <Its_cutting_edges>
+        <m111:Cutting_component>
+          <Tool_functional_length>120.5</Tool_functional_length>
+        </m111:Cutting_component>
+      </Its_cutting_edges>
+      <Overall_assembly_length>120.5</Overall_assembly_length>
+      <Effective_cutting_diameter>12.0</Effective_cutting_diameter>
+      <Maximum_depth_of_cut>30.0</Maximum_depth_of_cut>
+      <Hand_of_cut>right</Hand_of_cut>
+      <Number_of_effective_teeth>2</Number_of_effective_teeth>
+      <Tool_cutting_edge_angle>90.0</Tool_cutting_edge_angle>
+    </m111:Endmill>
+    <m10:Slot id="F1">
+      <Its_id>F1</Its_id>
+      <Its_workpiece>
+        <m10:Workpiece ref="WP1" xsi:nil="true"/>
+      </Its_workpiece>
+      <Its_operations>
+        <m11:Bottom_and_side_rough_milling ref="OP01" xsi:nil="true"/>
+      </Its_operations>
+      <Feature_placement>
+        <geo:Axis2_placement_3d>
+          <Name></Name>
+          <Location>
+            <geo:Cartesian_point>
+              <Name></Name>
+              <Coordinates>30.0 0.0 0.0</Coordinates>
+            </geo:Cartesian_point>
+          </Location>
+          <Axis>
+            <geo:Direction>
+              <Name></Name>
+              <Direction_ratios>0.0 0.0 1.0</Direction_ratios>
+            </geo:Direction>
+          </Axis>
+          <Ref_direction>
+            <geo:Direction>
+              <Name></Name>
+              <Direction_ratios>0.0 1.0 0.0</Direction_ratios>
+            </geo:Direction>
+          </Ref_direction>
+        </geo:Axis2_placement_3d>
+      </Feature_placement>
+      <Depth>
+        <geo:Plane>
+          <Name></Name>
+          <Position>
+            <geo:Axis2_placement_3d>
+              <Name></Name>
+              <Location>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 0.0 -2.0</Coordinates>
+                </geo:Cartesian_point>
+              </Location>
+            </geo:Axis2_placement_3d>
+          </Position>
+        </geo:Plane>
+      </Depth>
+      <Course_of_travel>
+        <m10:Linear_path>
+          <Distance>
+            <m10:Toleranced_length_measure>
+              <Theoretical_size>101.0</Theoretical_size>
+              <Implicit_tolerance>
+                <m10:Limits_and_fits>
+                  <Deviation>0.0</Deviation>
+                  <Grade>0.0</Grade>
+                </m10:Limits_and_fits>
+              </Implicit_tolerance>
+            </m10:Toleranced_length_measure>
+          </Distance>
+          <Its_direction>
+            <geo:Direction>
+              <Name></Name>
+              <Direction_ratios>1.0 0.0 0.0</Direction_ratios>
+            </geo:Direction>
+          </Its_direction>
+        </m10:Linear_path>
+      </Course_of_travel>
+      <Swept_shape>
+        <m10:General_profile>
+          <Its_profile>
+            <geo:Polyline>
+              <Name></Name>
+              <Points>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 -10.0 0.0</Coordinates>
+                </geo:Cartesian_point>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 -10.0 -2.0</Coordinates>
+                </geo:Cartesian_point>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 10.0 -2.0</Coordinates>
+                </geo:Cartesian_point>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 10.0 0.0</Coordinates>
+                </geo:Cartesian_point>
+              </Points>
+            </geo:Polyline>
+          </Its_profile>
+        </m10:General_profile>
+      </Swept_shape>
+      <End_conditions>
+        <m10:Open_slot_end_type/>
+        <m10:Open_slot_end_type/>
+      </End_conditions>
+    </m10:Slot>
+    <m10:Slot id="F2">
+      <Its_id>F2</Its_id>
+      <Its_workpiece>
+        <m10:Workpiece ref="WP1" xsi:nil="true"/>
+      </Its_workpiece>
+      <Its_operations>
+        <m11:Bottom_and_side_rough_milling ref="OP02" xsi:nil="true"/>
+      </Its_operations>
+      <Feature_placement>
+        <geo:Axis2_placement_3d>
+          <Name></Name>
+          <Location>
+            <geo:Cartesian_point>
+              <Name></Name>
+              <Coordinates>91.0 0.0 0.0</Coordinates>
+            </geo:Cartesian_point>
+          </Location>
+          <Axis>
+            <geo:Direction>
+              <Name></Name>
+              <Direction_ratios>0.0 0.0 1.0</Direction_ratios>
+            </geo:Direction>
+          </Axis>
+          <Ref_direction>
+            <geo:Direction>
+              <Name></Name>
+              <Direction_ratios>0.0 1.0 0.0</Direction_ratios>
+            </geo:Direction>
+          </Ref_direction>
+        </geo:Axis2_placement_3d>
+      </Feature_placement>
+      <Depth>
+        <geo:Plane>
+          <Name></Name>
+          <Position>
+            <geo:Axis2_placement_3d>
+              <Name></Name>
+              <Location>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 0.0 -2.0</Coordinates>
+                </geo:Cartesian_point>
+              </Location>
+            </geo:Axis2_placement_3d>
+          </Position>
+        </geo:Plane>
+      </Depth>
+      <Course_of_travel>
+        <m10:Linear_path>
+          <Distance>
+            <m10:Toleranced_length_measure>
+              <Theoretical_size>101.0</Theoretical_size>
+              <Implicit_tolerance>
+                <m10:Limits_and_fits>
+                  <Deviation>0.0</Deviation>
+                  <Grade>0.0</Grade>
+                </m10:Limits_and_fits>
+              </Implicit_tolerance>
+            </m10:Toleranced_length_measure>
+          </Distance>
+          <Its_direction>
+            <geo:Direction>
+              <Name></Name>
+              <Direction_ratios>1.0 0.0 0.0</Direction_ratios>
+            </geo:Direction>
+          </Its_direction>
+        </m10:Linear_path>
+      </Course_of_travel>
+      <Swept_shape>
+        <m10:General_profile>
+          <Its_profile>
+            <geo:Polyline>
+              <Name></Name>
+              <Points>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 -10.0 0.0</Coordinates>
+                </geo:Cartesian_point>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 -10.0 -2.0</Coordinates>
+                </geo:Cartesian_point>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 10.0 -2.0</Coordinates>
+                </geo:Cartesian_point>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 10.0 0.0</Coordinates>
+                </geo:Cartesian_point>
+              </Points>
+            </geo:Polyline>
+          </Its_profile>
+        </m10:General_profile>
+      </Swept_shape>
+      <End_conditions>
+        <m10:Open_slot_end_type/>
+        <m10:Open_slot_end_type/>
+      </End_conditions>
+    </m10:Slot>
+    <m11:Bottom_and_side_rough_milling id="OP01">
+      <Its_id>OP01</Its_id>
+      <Its_tool>
+        <m111:Endmill ref="T06" xsi:nil="true"/>
+      </Its_tool>
+      <Its_technology>
+        <m11:Milling_technology>
+          <Feedrate>0.011833333333333333</Feedrate>
+          <Feedrate_reference>tcp</Feedrate_reference>
+          <Spindle>-63.333333333333336</Spindle>
+          <Synchronize_spindle_with_feed>false</Synchronize_spindle_with_feed>
+          <Inhibit_feedrate_override>false</Inhibit_feedrate_override>
+          <Inhibit_spindle_override>false</Inhibit_spindle_override>
+        </m11:Milling_technology>
+      </Its_technology>
+      <Its_machine_functions>
+        <m11:Milling_machine_functions>
+          <Coolant>true</Coolant>
+          <Through_spindle_coolant>false</Through_spindle_coolant>
+          <Axis_clamping/>
+          <Chip_removal>false</Chip_removal>
+          <Other_functions/>
+        </m11:Milling_machine_functions>
+      </Its_machine_functions>
+      <Its_machining_strategy>
+        <m11:Bidirectional/>
+      </Its_machining_strategy>
+      <Axial_cutting_depth>2.0</Axial_cutting_depth>
+      <Radial_cutting_depth>12.0</Radial_cutting_depth>
+      <Allowance_side>0.0</Allowance_side>
+      <Allowance_bottom>0.0</Allowance_bottom>
+    </m11:Bottom_and_side_rough_milling>
+    <m10:Machining_workingstep id="WS01">
+      <Its_id>WS01</Its_id>
+      <Its_secplane>
+        <geo:Plane>
+          <Name></Name>
+          <Position>
+            <geo:Axis2_placement_3d>
+              <Name></Name>
+              <Location>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 0.0 5.0</Coordinates>
+                </geo:Cartesian_point>
+              </Location>
+            </geo:Axis2_placement_3d>
+          </Position>
+        </geo:Plane>
+      </Its_secplane>
+      <Its_feature>
+        <m10:Slot ref="F1" xsi:nil="true"/>
+      </Its_feature>
+      <Its_operation>
+        <m11:Bottom_and_side_rough_milling ref="OP01" xsi:nil="true"/>
+      </Its_operation>
+    </m10:Machining_workingstep>
+    <m11:Bottom_and_side_rough_milling id="OP02">
+      <Its_id>OP02</Its_id>
+      <Its_tool>
+        <m111:Endmill ref="T06" xsi:nil="true"/>
+      </Its_tool>
+      <Its_technology>
+        <m11:Milling_technology>
+          <Feedrate>0.011833333333333333</Feedrate>
+          <Feedrate_reference>tcp</Feedrate_reference>
+          <Spindle>-63.333333333333336</Spindle>
+          <Synchronize_spindle_with_feed>false</Synchronize_spindle_with_feed>
+          <Inhibit_feedrate_override>false</Inhibit_feedrate_override>
+          <Inhibit_spindle_override>false</Inhibit_spindle_override>
+        </m11:Milling_technology>
+      </Its_technology>
+      <Its_machine_functions>
+        <m11:Milling_machine_functions>
+          <Coolant>true</Coolant>
+          <Through_spindle_coolant>false</Through_spindle_coolant>
+          <Axis_clamping/>
+          <Chip_removal>false</Chip_removal>
+          <Other_functions/>
+        </m11:Milling_machine_functions>
+      </Its_machine_functions>
+      <Its_machining_strategy>
+        <m11:Bidirectional/>
+      </Its_machining_strategy>
+      <Axial_cutting_depth>2.0</Axial_cutting_depth>
+      <Radial_cutting_depth>12.0</Radial_cutting_depth>
+      <Allowance_side>0.0</Allowance_side>
+      <Allowance_bottom>0.0</Allowance_bottom>
+    </m11:Bottom_and_side_rough_milling>
+    <m10:Machining_workingstep id="WS02">
+      <Its_id>WS02</Its_id>
+      <Its_secplane>
+        <geo:Plane>
+          <Name></Name>
+          <Position>
+            <geo:Axis2_placement_3d>
+              <Name></Name>
+              <Location>
+                <geo:Cartesian_point>
+                  <Name></Name>
+                  <Coordinates>0.0 0.0 5.0</Coordinates>
+                </geo:Cartesian_point>
+              </Location>
+            </geo:Axis2_placement_3d>
+          </Position>
+        </geo:Plane>
+      </Its_secplane>
+      <Its_feature>
+        <m10:Slot ref="F2" xsi:nil="true"/>
+      </Its_feature>
+      <Its_operation>
+        <m11:Bottom_and_side_rough_milling ref="OP02" xsi:nil="true"/>
+      </Its_operation>
+    </m10:Machining_workingstep>
+  </m11:uos>
+  <mdb:extension schema_version="2.0" kind="milling_plan">
+    <mdb:workpiece ref="WP1" project_code="Alchemist" tolerance_basis="공차를 알 수 없어 0으로 가정 (표준의 치수에는 공차가 꼭 있어야 한다)"/>
+    <mdb:setup ref="SETUP1" security_plane_basis="공구를 바꾼 뒤 급송으로 간 가장 높은 Z (여러 스텝이면 그중 가장 높은 것)"/>
+    <mdb:tool ref="T06" tool_class="ENDMILL" domain="MILLING">
+      <mdb:stock_count>1</mdb:stock_count>
+      <mdb:assumed attribute="tool_cutting_edge_angle">엔드밀의 날끝은 축과 직각이다. 공구 마스터에 적힌 값이 아니다</mdb:assumed>
+    </mdb:tool>
+    <mdb:feature ref="F1">
+      <mdb:area>2020.0</mdb:area>
+      <mdb:basis>T06 Ø12 (공구 마스터)</mdb:basis>
+    </mdb:feature>
+    <mdb:feature ref="F2">
+      <mdb:area>2020.0</mdb:area>
+      <mdb:basis>T06 Ø12 (공구 마스터)</mdb:basis>
+    </mdb:feature>
+    <mdb:workingstep ref="WS01" line_start="11" line_end="14" pass_count="2" start="26.0 -15.0 5.0" end="34.0 -15.0 -2.0" cutting_distance="267.0" removed_volume="4040.0">
+      <mdb:allowance_basis>바닥은 형상 바닥과 이 스텝의 가장 낮은 Z 의 차이, 옆면은 뒤에 정삭이 없거나 정삭이 같은 선을 다시 지나가 0</mdb:allowance_basis>
+      <mdb:pass line_start="11" line_end="12" start="26.0 -15.0 5.0" end="26.0 115.0 -2.0" z="-2.0" stage="rough" ap="2.0" ae="12.0" length="137.0" volume="2424.0"/>
+      <mdb:pass line_start="14" line_end="14" start="34.0 115.0 -2.0" end="34.0 -15.0 -2.0" z="-2.0" stage="rough" ap="2.0" ae="8.0" length="130.0" volume="1616.0"/>
+    </mdb:workingstep>
+    <mdb:workingstep ref="WS02" line_start="16" line_end="18" pass_count="2" start="87.0 -15.0 -2.0" end="95.0 -15.0 -2.0" cutting_distance="260.0" removed_volume="4040.0">
+      <mdb:allowance_basis>바닥은 형상 바닥과 이 스텝의 가장 낮은 Z 의 차이, 옆면은 뒤에 정삭이 없거나 정삭이 같은 선을 다시 지나가 0</mdb:allowance_basis>
+      <mdb:pass line_start="16" line_end="16" start="87.0 -15.0 -2.0" end="87.0 115.0 -2.0" z="-2.0" stage="rough" ap="2.0" ae="12.0" length="130.0" volume="2424.0"/>
+      <mdb:pass line_start="18" line_end="18" start="95.0 115.0 -2.0" end="95.0 -15.0 -2.0" z="-2.0" stage="rough" ap="2.0" ae="8.0" length="130.0" volume="1616.0"/>
+    </mdb:workingstep>
+  </mdb:extension>
+</exp:iso_10303_28>

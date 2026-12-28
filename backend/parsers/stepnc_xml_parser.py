@@ -1,6 +1,10 @@
-"""밀링 공정계획 XML(<step_nc_plan>) ↔ Workplan · Workingstep.
+"""밀링 공정계획 XML ↔ Workplan · Workingstep.
 
-규격은 docs/schemas/iso14649_milling_plan_v1.xsd, 매핑과 연결 규칙은 docs/iso14649_milling_xml_guideline.md 의 P4 다.
+형식이 둘이고 둘 다 읽는다. 매핑과 연결 규칙은 docs/iso14649_milling_xml_guideline.md 의 P4 다.
+
+  표준 형식(v2)  ISO 14649-10 · 11 을 ISO 10303-28 로 적은 XML (<iso_10303_28>). 읽기는 stepnc_plan_v2, 적기는
+                 stepnc_plan_v2_export 가 한다. NC 로 만든 계획은 이 형식으로 내보낸다
+  옛 형식(v1)    V3.3.5 ~ V3.3.7 의 <step_nc_plan>. 규격은 docs/schemas/iso14649_milling_plan_v1.xsd
 
   종류 가리기  detect_xml_kind                Job 폴더 XML/ 에 들어온 파일이 장비 XML · 공정계획 · 공구 마스터 중 무엇인지
   읽기         read_plan                      파일 내용 → StepNcPlan. 검사까지 하고 DB 는 보지 않는다
@@ -10,6 +14,7 @@
                put_plan_in_job                Job 폴더에 이 Job 이 따를 계획 파일을 하나만 둔다
   적기         export_workplan_to_stepnc_xml  Workplan → XML. 공정계획은 저장한 원문 그대로, NC 는 새로 만든다
                export_file                    위와 같고, 내려받을 파일 이름과 출처까지 준다
+               plan_from_steps                워킹스텝 → 옛 형식(v1)
   보기         toolpath_moves                 워킹스텝 하나의 이동 좌표 (화면의 툴패스 그림)
 
 공정계획으로 만든 Workplan(plan_source='STEPNC_XML')의 세 가지 규칙:
@@ -41,10 +46,13 @@ from integrity import sha256_bytes
 from job_manager import (PLAN_SOURCE_STEPNC, UNKNOWN_MATERIAL, bind_job_to_stepnc_plan, canonical_material,
                          canonical_names, get_or_create_job, is_protected_plan, lock_part, material_is_known,
                          normalize_stock, part_stock, resync_part_workingsteps, set_part_stock)
-from parsers.nc_parser import _DEPTH_DIGITS, _PATH_DIGITS, _arc_length
+from parsers.nc_parser import _DEPTH_DIGITS, _PATH_DIGITS, _arc_length, _resolve_nc_source
+from parsers.stepnc_plan_v2 import StandardPlan, read_standard_plan, standard_moves
+from parsers.stepnc_plan_v2_export import standard_plan_from_steps
+from stepnc_binding import StandardXmlError, document_kind, is_standard_root, strip_extension
 from tool_codes import format_tool_code, index_by_number, tool_code_number
 from tool_inserter import is_python_literal
-from tool_xml import CATALOG_TAG, TAG_TO_TOOL_CLASS, TOOL_XSD_PATH
+from tool_xml import CATALOG_TAG, FORMATS, TAG_TO_TOOL_CLASS, TOOL_XSD_PATH
 from vault_manager import archive_file, get_abs_raw_data_path, get_abs_vault_path, get_rel_raw_data_path
 from xml_safe import canonical_sha256, element_at, peek_root_tag, read_limited, read_xml, safe_xml_parser
 
@@ -56,8 +64,8 @@ MAX_PROBLEMS = 20                     # 화면과 로그에 적는 틀린 곳의
 # detect_xml_kind 의 답
 EQUIPMENT_LEGACY = "EQUIPMENT_LEGACY"     # 장비 실행 기록 <WorkModel>
 TOOL_MASTER = "TOOL_MASTER"               # 공구 카탈로그 또는 공구 하나
-STEPNC_PLAN = "STEPNC_PLAN"               # 공정계획 <step_nc_plan>
-STEPNC_FOREIGN = "STEPNC_FOREIGN"         # 내용은 공정계획인데 맨 바깥 태그가 다르다 (<TOOLPATH_RIGHT> 등)
+STEPNC_PLAN = "STEPNC_PLAN"               # 공정계획 (표준 형식 <iso_10303_28> 또는 옛 형식 <step_nc_plan>)
+STEPNC_FOREIGN = "STEPNC_FOREIGN"         # 공정계획인데 받는 형식이 아니다 (맨 바깥 태그가 <TOOLPATH_RIGHT> 등, 또는 AP238)
 UNKNOWN = "UNKNOWN"
 
 XS = "{http://www.w3.org/2001/XMLSchema}"
@@ -109,6 +117,11 @@ def detect_xml_kind(source) -> str:
         return EQUIPMENT_LEGACY
     if tag == PLAN_TAG:
         return STEPNC_PLAN
+    if is_standard_root(tag):
+        try:
+            return {"plan": STEPNC_PLAN, "tools": TOOL_MASTER, "terse": STEPNC_FOREIGN}.get(document_kind(source), UNKNOWN)
+        except OSError:
+            return UNKNOWN
     if tag == CATALOG_TAG or tag in TAG_TO_TOOL_CLASS:
         return TOOL_MASTER
     try:
@@ -493,8 +506,12 @@ def toolpath_moves(source, plan_step_id):
 
     이동 좌표(<moves>)는 DB 의 컬럼에 없고 원문에만 있다. 이동 하나는 시작점부터 끝점까지이고, 원호는 짧은 직선으로
     나눈다. 시작점을 모르는 첫 이동은 뺀다 (steps_from_plan 과 같이, 공구를 바꾸면 앞 스텝에서 이어지지 않는다).
+    표준 형식에서는 경로마다 점이 모두 적혀 있어 그대로 준다.
     """
-    root = read_xml(read_limited(source, PLAN_MAX_BYTES), remove_blank_text=True)
+    raw = read_limited(source, PLAN_MAX_BYTES)
+    if is_standard_root(peek_root_tag(raw)):
+        return standard_moves(raw, plan_step_id)
+    root = read_xml(raw, remove_blank_text=True)
     operations = {_token(operation, "its_id"): operation for operation in _elements(root.find("operations"))}
     here = last_tool = None
     for ws in sorted(root.iter("working_step"), key=lambda ws: _integer(ws, "order")):
@@ -653,6 +670,15 @@ def _stock_of(workpiece, setups, warnings):
     return normalize_stock(*(_number(box, axis) for axis in _POINT), origin or "corner")
 
 
+def _standard_plan(raw) -> StepNcPlan:
+    """표준 형식(v2)의 공정계획."""
+    try:
+        plan: StandardPlan = read_standard_plan(raw)
+    except StandardXmlError as e:
+        raise StepNcPlanError(e.summary, _shortened(e.problems)) from e
+    return StepNcPlan(raw=raw, plan_xml_hash=canonical_sha256(raw)[:16], process_type="milling", **vars(plan))
+
+
 def read_plan(source) -> StepNcPlan:
     """공정계획 파일(경로 또는 바이트열)을 검사하고 읽는다. DB 는 보지 않는다. 받을 수 없으면 StepNcPlanError."""
     try:
@@ -662,11 +688,12 @@ def read_plan(source) -> StepNcPlan:
         raise StepNcPlanError("XML 문법이 틀렸습니다.", [f"{e.lineno}행: {e.msg}"]) from e
     except ValueError as e:                                                      # 크기 상한 · DOCTYPE
         raise StepNcPlanError(str(e)) from e
+    if is_standard_root(root.tag):
+        return _standard_plan(raw)
     if root.tag != PLAN_TAG:
         raise StepNcPlanError(
-            f"맨 바깥 태그가 <{PLAN_TAG}> 여야 합니다 (지금은 <{_localname(root.tag)}>). "
-            f'<{PLAN_TAG} schema_version="1.0" standard="ISO-14649-11" process_type="milling"> 로 바꾸고, '
-            "가공하는 면은 side 속성에 적어 주세요.")
+            f"받는 형식의 공정계획이 아닙니다. 맨 바깥 태그가 <{_localname(root.tag)}> 입니다. ISO 14649 를 ISO 10303-28 로 적은 표준 "
+            f"XML(<iso_10303_28>)이나 옛 형식(<{PLAN_TAG}>)으로 만들어 주세요. 견본은 docs/schemas/examples 에 있습니다.")
     if root.get("generated_from") is not None:
         raise StepNcPlanError(
             "이 시스템이 NC 로 만들어 내보낸 XML 이라 공정계획으로 넣지 않습니다. 고쳐서 계획으로 쓰려면 "
@@ -1281,12 +1308,24 @@ STEP_COLUMNS = tuple(c.name for c in Workingstep.__table__.columns
                      if c.name not in ("step_id", "workplan_id", "tool_id"))
 
 
-def export_workplan_to_stepnc_xml(db, workplan_id) -> bytes:
+def _standard_part_of(content) -> bytes:
+    """mdb 확장을 뺀 순수 표준 파일."""
+    try:
+        return strip_extension(content)
+    except StandardXmlError as e:
+        raise StepNcPlanError(e.summary, e.problems) from e
+
+
+def export_workplan_to_stepnc_xml(db, workplan_id, fmt="v2", standard_only=False) -> bytes:
     """Workplan 을 공정계획 XML 로 내보낸다. 내보낼 수 없으면 StepNcPlanError.
 
     공정계획(STEPNC_XML)은 저장해 둔 원본 바이트를 그대로 준다. DB 값으로 다시 만들면 같은 계획의 이름을 단 다른
-    파일이 생긴다. NC Workplan 은 NC 에서 읽은 값으로 새로 만들고 규격 검사를 통과한 것만 준다.
+    파일이 생긴다. 그래서 fmt 는 NC Workplan 에만 듣는다. NC Workplan 은 NC 에서 읽은 값으로 새로 만들고 규격 검사를
+    통과한 것만 준다. 표준(v2)이 요구하는 값이 모자라면 무엇이 모자란지 알리고, 그때도 옛 형식(v1)으로는 줄 수 있다.
+    standard_only 면 mdb 확장을 뺀다 (표준 형식에서만).
     """
+    if fmt not in FORMATS:
+        raise ValueError(f"모르는 형식입니다: {fmt}")
     workplan = db.query(Workplan).filter(Workplan.workplan_id == workplan_id).first()
     if workplan is None:
         raise StepNcPlanError(f"Workplan {workplan_id} 이 없습니다.")
@@ -1295,7 +1334,7 @@ def export_workplan_to_stepnc_xml(db, workplan_id) -> bytes:
                    .filter(WorkplanFileArchive.workplan_id == workplan_id).scalar())
         if not content:
             raise StepNcPlanError(f"Workplan {workplan_id} 의 공정계획 원문이 DB 에 없습니다.")
-        return bytes(content)
+        return _standard_part_of(bytes(content)) if standard_only else bytes(content)
 
     rows = (db.query(Workingstep).filter(Workingstep.workplan_id == workplan_id)
             .order_by(Workingstep.step_order, Workingstep.step_id).all())
@@ -1307,6 +1346,16 @@ def export_workplan_to_stepnc_xml(db, workplan_id) -> bytes:
         "SELECT s.step_order, t.spec_xml FROM workingstep s JOIN tool t ON t.tool_id = s.tool_id "
         "WHERE s.workplan_id = :wp"), {"wp": workplan_id})}
     part = {column.name: getattr(workplan.part, column.name) for column in Part.__table__.columns}
+    if fmt == "v2":
+        try:
+            content = standard_plan_from_steps(steps, part, workplan.program_code, specs, _resolve_nc_source(db, workplan_id, None, None))
+        except StandardXmlError as e:
+            raise StepNcPlanError(e.summary, _shortened(e.problems)) from e
+        except ValueError as e:                              # XML 에 적을 수 없는 글자
+            raise StepNcPlanError(f"Workplan {workplan_id} 의 값을 XML 로 적을 수 없습니다: {e}") from e
+        return _standard_part_of(content) if standard_only else content
+    if standard_only:
+        raise StepNcPlanError("옛 형식(v1)에서는 표준 부분만 떼어 낼 수 없습니다.")
     try:
         root = plan_from_steps(steps, part, workplan.program_code, specs)
     except ValueError as e:                                  # XML 에 적을 수 없는 글자
@@ -1335,16 +1384,20 @@ class ExportedPlan:
     content: bytes
 
 
-def export_file(db, workplan_id) -> ExportedPlan:
+def export_file(db, workplan_id, fmt="v2", standard_only=False) -> ExportedPlan:
     """Workplan 의 공정계획 XML 을 파일 이름과 함께 준다. 내보낼 수 없으면 StepNcPlanError.
 
     계획은 원래 파일 이름을 쓰고, NC 로 만든 것은 이름에 _generated_from_NC 를 붙여 사람이 만든 계획과 섞이지 않게 한다.
+    mdb 확장을 뺀 것은 원문과 다른 파일이라 이름에 _standard 를, 옛 형식은 _v1 을 붙인다.
     """
-    content = export_workplan_to_stepnc_xml(db, workplan_id)
+    content = export_workplan_to_stepnc_xml(db, workplan_id, fmt, standard_only)
+    mark = "_standard" if standard_only else ""
     program, source, raw_path = (
         db.query(Workplan.program_code, Workplan.plan_source, WorkplanFileArchive.stepnc_xml_raw_path)
         .outerjoin(WorkplanFileArchive, WorkplanFileArchive.workplan_id == Workplan.workplan_id)
         .filter(Workplan.workplan_id == workplan_id).one())
     if source == PLAN_SOURCE_STEPNC:
-        return ExportedPlan(plan_file_name(raw_path, program), source, content)
-    return ExportedPlan(f"{_safe_name(re.sub(r'(?i)[.]nc$', '', program or ''))}_generated_from_NC.xml", source, content)
+        stem, extension = os.path.splitext(plan_file_name(raw_path, program))
+        return ExportedPlan(f"{stem}{mark}{extension}", source, content)
+    mark = "_v1" if fmt == "v1" else mark
+    return ExportedPlan(f"{_safe_name(re.sub(r'(?i)[.]nc$', '', program or ''))}_generated_from_NC{mark}.xml", source, content)

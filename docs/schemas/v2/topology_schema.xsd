@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s7="urn:iso10303-28:schema/Topology_schema" xmlns:s4="urn:iso10303-28:schema/Representation_schema" xmlns:s5="urn:iso10303-28:schema/Geometry_schema" targetNamespace="urn:iso10303-28:schema/Topology_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 10303-42 topology_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Representation_schema" schemaLocation="representation_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Geometry_schema" schemaLocation="geometry_schema.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Topological_representation_item-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s4:Representation_item-group"/>
+ <xs:element name="Vertex-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Vertex" type="s7:Vertex" nillable="true" substitutionGroup="s7:Vertex-group"/>
+ <xs:complexType name="Vertex"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Vertex_point" type="s7:Vertex_point" nillable="true" substitutionGroup="s7:Vertex-group"/>
+ <xs:complexType name="Vertex_point"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Vertex_geometry"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Point-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Edge-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Edge" type="s7:Edge" nillable="true" substitutionGroup="s7:Edge-group"/>
+ <xs:complexType name="Edge"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Edge_start"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s7:Vertex-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Edge_end"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s7:Vertex-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Edge_curve" type="s7:Edge_curve" nillable="true" substitutionGroup="s7:Edge-group"/>
+ <xs:complexType name="Edge_curve"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Edge_start"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s7:Vertex-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Edge_end"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s7:Vertex-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Edge_geometry"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Curve-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Same_sense" type="xs:boolean"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Face-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Closed_shell" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Connected_edge_set" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Connected_face_set" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Connected_face_sub_set" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Edge_loop" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Face_bound" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Face_outer_bound" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Face_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Face-group"/>
+ <xs:element name="Loop" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Open_path" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Open_shell" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Oriented_closed_shell" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Oriented_edge" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Edge-group"/>
+ <xs:element name="Oriented_face" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Face-group"/>
+ <xs:element name="Oriented_open_shell" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Oriented_path" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Path" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Poly_loop" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Seam_edge" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Edge-group"/>
+ <xs:element name="Subedge" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Edge-group"/>
+ <xs:element name="Subface" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Face-group"/>
+ <xs:element name="Vertex_loop" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Vertex_shell" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+ <xs:element name="Wire_shell" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Topological_representation_item-group"/>
+</xs:schema>

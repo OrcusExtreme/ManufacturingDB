@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s4="urn:iso10303-28:schema/Representation_schema" targetNamespace="urn:iso10303-28:schema/Representation_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 10303-43 representation_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Representation_item-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Binary_representation_item" type="exp:Unchecked" nillable="true" substitutionGroup="s4:Representation_item-group"/>
+ <xs:element name="Bytes_representation_item" type="exp:Unchecked" nillable="true" substitutionGroup="s4:Representation_item-group"/>
+ <xs:element name="Compound_representation_item" type="exp:Unchecked" nillable="true" substitutionGroup="s4:Representation_item-group"/>
+ <xs:element name="Definitional_representation" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Definitional_representation_relationship" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Definitional_representation_relationship_with_same_context" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Founded_item" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Functionally_defined_transformation" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Global_uncertainty_assigned_context" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Item_defined_transformation" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Mapped_item" type="exp:Unchecked" nillable="true" substitutionGroup="s4:Representation_item-group"/>
+ <xs:element name="Parametric_representation_context" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Representation" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Representation_context" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Representation_item_relationship" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Representation_map" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Representation_relationship" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Representation_relationship_with_transformation" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Uncertainty_assigned_representation" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Uncertainty_measure_with_unit" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Value_representation_item" type="exp:Unchecked" nillable="true" substitutionGroup="s4:Representation_item-group"/>
+</xs:schema>

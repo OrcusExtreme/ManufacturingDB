@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s12="urn:iso10303-28:schema/Aic_advanced_brep" targetNamespace="urn:iso10303-28:schema/Aic_advanced_brep" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 10303-514 aic_advanced_brep, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Advanced_brep_shape_representation" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+</xs:schema>

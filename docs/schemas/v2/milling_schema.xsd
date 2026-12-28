@@ -1,0 +1,524 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s2="urn:iso10303-28:schema/Milling_schema" xmlns:s1="urn:iso10303-28:schema/Machining_schema" xmlns:s5="urn:iso10303-28:schema/Geometry_schema" targetNamespace="urn:iso10303-28:schema/Milling_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 14649-11:2004 milling_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Machining_schema" schemaLocation="machining_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Geometry_schema" schemaLocation="geometry_schema.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Exchange_pallet" type="s2:Exchange_pallet" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Exchange_pallet"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Index_pallet" type="s2:Index_pallet" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Index_pallet"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_index" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Index_table" type="s2:Index_table" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Index_table"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_index" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Load_tool" type="s2:Load_tool" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Load_tool"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Unload_tool" type="s2:Unload_tool" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Unload_tool"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_tool" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tool_direction_for_milling-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Tool_direction-group"/>
+ <xs:element name="Three_axes_tilted_tool" type="s2:Three_axes_tilted_tool" nillable="true" substitutionGroup="s2:Tool_direction_for_milling-group"/>
+ <xs:complexType name="Three_axes_tilted_tool"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_tool_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Five_axes_var_tilt_yaw" type="s2:Five_axes_var_tilt_yaw" nillable="true" substitutionGroup="s2:Tool_direction_for_milling-group"/>
+ <xs:complexType name="Five_axes_var_tilt_yaw"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Five_axes_const_tilt_yaw" type="s2:Five_axes_const_tilt_yaw" nillable="true" substitutionGroup="s2:Tool_direction_for_milling-group"/>
+ <xs:complexType name="Five_axes_const_tilt_yaw"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tilt_angle" type="xs:double"/>
+   <xs:element name="Yaw_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Milling_machining_operation-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Machining_operation-group"/>
+ <xs:element name="Milling_technology" type="s2:Milling_technology" nillable="true" substitutionGroup="s1:Technology-group"/>
+ <xs:complexType name="Milling_technology"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Feedrate" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feedrate_reference"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="tcp"/><xs:enumeration value="ccp"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Cutspeed" type="xs:double" minOccurs="0"/>
+   <xs:element name="Spindle" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feedrate_per_tooth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Synchronize_spindle_with_feed" type="xs:boolean"/>
+   <xs:element name="Inhibit_feedrate_override" type="xs:boolean"/>
+   <xs:element name="Inhibit_spindle_override" type="xs:boolean"/>
+   <xs:element name="Its_adaptive_control" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Adaptive_control"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Adaptive_control" type="s2:Adaptive_control" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Adaptive_control"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Milling_machine_functions" type="s2:Milling_machine_functions" nillable="true" substitutionGroup="s1:Machine_functions-group"/>
+ <xs:complexType name="Milling_machine_functions"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Coolant" type="xs:boolean"/>
+   <xs:element name="Coolant_pressure" type="xs:double" minOccurs="0"/>
+   <xs:element name="Mist" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Through_spindle_coolant" type="xs:boolean"/>
+   <xs:element name="Through_pressure" type="xs:double" minOccurs="0"/>
+   <xs:element name="Axis_clamping"><xs:complexType><xs:sequence><xs:element ref="exp:string-wrapper" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+   <xs:element name="Chip_removal" type="xs:boolean"/>
+   <xs:element name="Oriented_spindle_stop" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_process_model" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Process_model_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Other_functions"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Property_parameter-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Process_model_list" type="s2:Process_model_list" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Process_model_list"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_list"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s2:Process_model"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Process_model" type="s2:Process_model" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Process_model"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Ini_data_file" type="xs:string"/>
+   <xs:element name="Its_type" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Milling_type_operation-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Milling_machining_operation-group"/>
+ <xs:element name="Approach_retract_strategy-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Plunge_strategy-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Approach_retract_strategy-group"/>
+ <xs:element name="Plunge_toolaxis" type="s2:Plunge_toolaxis" nillable="true" substitutionGroup="s2:Plunge_strategy-group"/>
+ <xs:complexType name="Plunge_toolaxis"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tool_orientation" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Plunge_ramp" type="s2:Plunge_ramp" nillable="true" substitutionGroup="s2:Plunge_strategy-group"/>
+ <xs:complexType name="Plunge_ramp"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tool_orientation" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Plunge_helix" type="s2:Plunge_helix" nillable="true" substitutionGroup="s2:Plunge_strategy-group"/>
+ <xs:complexType name="Plunge_helix"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tool_orientation" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius" type="xs:double"/>
+   <xs:element name="Angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Plunge_zigzag" type="s2:Plunge_zigzag" nillable="true" substitutionGroup="s2:Plunge_strategy-group"/>
+ <xs:complexType name="Plunge_zigzag"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tool_orientation" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Angle" type="xs:double"/>
+   <xs:element name="Width" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Air_strategy-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Approach_retract_strategy-group"/>
+ <xs:element name="Ap_retract_angle" type="s2:Ap_retract_angle" nillable="true" substitutionGroup="s2:Air_strategy-group"/>
+ <xs:complexType name="Ap_retract_angle"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tool_orientation" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Angle" type="xs:double"/>
+   <xs:element name="Travel_length" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Ap_retract_tangent" type="s2:Ap_retract_tangent" nillable="true" substitutionGroup="s2:Air_strategy-group"/>
+ <xs:complexType name="Ap_retract_tangent"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tool_orientation" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Along_path" type="s2:Along_path" nillable="true" substitutionGroup="s2:Approach_retract_strategy-group"/>
+ <xs:complexType name="Along_path"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tool_orientation" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Path"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Freeform_operation" type="s2:Freeform_operation" nillable="true" substitutionGroup="s2:Milling_type_operation-group"/>
+ <xs:complexType name="Freeform_operation"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Approach" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Retract" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Freeform_strategy-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Freeform_strategy-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Tolerances" type="s2:Tolerances" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Tolerances"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Chordal_tolerance" type="xs:double"/>
+   <xs:element name="Scallop_height" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Uv_strategy" type="s2:Uv_strategy" nillable="true" substitutionGroup="s2:Freeform_strategy-group"/>
+ <xs:complexType name="Uv_strategy"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Pathmode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="forward"/><xs:enumeration value="zigzag"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Cutmode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_milling_tolerances"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Tolerances"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Stepover" type="xs:double" minOccurs="0"/>
+   <xs:element name="Forward_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Sideward_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Plane_cc_strategy" type="s2:Plane_cc_strategy" nillable="true" substitutionGroup="s2:Freeform_strategy-group"/>
+ <xs:complexType name="Plane_cc_strategy"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Pathmode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="forward"/><xs:enumeration value="zigzag"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Cutmode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_milling_tolerances"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Tolerances"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Stepover" type="xs:double" minOccurs="0"/>
+   <xs:element name="Its_plane_normal"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Plane_cl_strategy" type="s2:Plane_cl_strategy" nillable="true" substitutionGroup="s2:Freeform_strategy-group"/>
+ <xs:complexType name="Plane_cl_strategy"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Pathmode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="forward"/><xs:enumeration value="zigzag"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Cutmode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_milling_tolerances"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Tolerances"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Stepover" type="xs:double" minOccurs="0"/>
+   <xs:element name="Its_plane_normal"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Leading_line_strategy" type="s2:Leading_line_strategy" nillable="true" substitutionGroup="s2:Freeform_strategy-group"/>
+ <xs:complexType name="Leading_line_strategy"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Pathmode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="forward"/><xs:enumeration value="zigzag"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Cutmode"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_milling_tolerances"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Tolerances"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Stepover" type="xs:double" minOccurs="0"/>
+   <xs:element name="Its_line"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Two5d_milling_operation-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Milling_type_operation-group"/>
+ <xs:element name="Two5d_milling_strategy-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Unidirectional" type="s2:Unidirectional" nillable="true" substitutionGroup="s2:Two5d_milling_strategy-group"/>
+ <xs:complexType name="Unidirectional"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Overlap" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Allow_multiple_passes" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Feed_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Cutmode" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Bidirectional" type="s2:Bidirectional" nillable="true" substitutionGroup="s2:Two5d_milling_strategy-group"/>
+ <xs:complexType name="Bidirectional"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Overlap" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Allow_multiple_passes" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Feed_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Stepover_direction" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_stroke_connection_strategy" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="straghtline"/><xs:enumeration value="straightline"/><xs:enumeration value="lift_shift_plunge"/><xs:enumeration value="degouge"/><xs:enumeration value="loop_back"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Contour_parallel" type="s2:Contour_parallel" nillable="true" substitutionGroup="s2:Two5d_milling_strategy-group"/>
+ <xs:complexType name="Contour_parallel"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Overlap" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Allow_multiple_passes" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Rotation_direction" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="cw"/><xs:enumeration value="ccw"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Cutmode" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Bidirectional_contour" type="s2:Bidirectional_contour" nillable="true" substitutionGroup="s2:Two5d_milling_strategy-group"/>
+ <xs:complexType name="Bidirectional_contour"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Overlap" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Allow_multiple_passes" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Feed_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Stepover_direction" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Rotation_direction" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="cw"/><xs:enumeration value="ccw"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Spiral_cutmode" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Contour_bidirectional" type="s2:Contour_bidirectional" nillable="true" substitutionGroup="s2:Two5d_milling_strategy-group"/>
+ <xs:complexType name="Contour_bidirectional"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Overlap" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Allow_multiple_passes" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Feed_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Stepover_direction" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Rotation_direction" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="cw"/><xs:enumeration value="ccw"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Spiral_cutmode" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Contour_spiral" type="s2:Contour_spiral" nillable="true" substitutionGroup="s2:Two5d_milling_strategy-group"/>
+ <xs:complexType name="Contour_spiral"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Overlap" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Allow_multiple_passes" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Rotation_direction" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="cw"/><xs:enumeration value="ccw"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Cutmode" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="climb"/><xs:enumeration value="conventional"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Center_milling" type="s2:Center_milling" nillable="true" substitutionGroup="s2:Two5d_milling_strategy-group"/>
+ <xs:complexType name="Center_milling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Overlap" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Allow_multiple_passes" type="xs:boolean" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Explicit_strategy" type="s2:Explicit_strategy" nillable="true" substitutionGroup="s2:Two5d_milling_strategy-group"/>
+ <xs:complexType name="Explicit_strategy"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Overlap" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Allow_multiple_passes" type="xs:boolean" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Plane_milling-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Two5d_milling_operation-group"/>
+ <xs:element name="Plane_rough_milling" type="s2:Plane_rough_milling" nillable="true" substitutionGroup="s2:Plane_milling-group"/>
+ <xs:complexType name="Plane_rough_milling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Approach" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Retract" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Two5d_milling_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Axial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Allowance_bottom" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Plane_finish_milling" type="s2:Plane_finish_milling" nillable="true" substitutionGroup="s2:Plane_milling-group"/>
+ <xs:complexType name="Plane_finish_milling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Approach" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Retract" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Two5d_milling_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Axial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Allowance_bottom" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Side_milling-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Two5d_milling_operation-group"/>
+ <xs:element name="Side_rough_milling" type="s2:Side_rough_milling" nillable="true" substitutionGroup="s2:Side_milling-group"/>
+ <xs:complexType name="Side_rough_milling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Approach" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Retract" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Two5d_milling_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Axial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Radial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Allowance_side" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Side_finish_milling" type="s2:Side_finish_milling" nillable="true" substitutionGroup="s2:Side_milling-group"/>
+ <xs:complexType name="Side_finish_milling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Approach" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Retract" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Two5d_milling_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Axial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Radial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Allowance_side" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Bottom_and_side_milling-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Two5d_milling_operation-group"/>
+ <xs:element name="Bottom_and_side_rough_milling" type="s2:Bottom_and_side_rough_milling" nillable="true" substitutionGroup="s2:Bottom_and_side_milling-group"/>
+ <xs:complexType name="Bottom_and_side_rough_milling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Approach" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Retract" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Two5d_milling_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Axial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Radial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Allowance_side" type="xs:double" minOccurs="0"/>
+   <xs:element name="Allowance_bottom" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Bottom_and_side_finish_milling" type="s2:Bottom_and_side_finish_milling" nillable="true" substitutionGroup="s2:Bottom_and_side_milling-group"/>
+ <xs:complexType name="Bottom_and_side_finish_milling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Approach" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Retract" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Approach_retract_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Two5d_milling_strategy-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Axial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Radial_cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Allowance_side" type="xs:double" minOccurs="0"/>
+   <xs:element name="Allowance_bottom" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Drilling_type_operation-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Milling_machining_operation-group"/>
+ <xs:element name="Drilling_type_strategy" type="s2:Drilling_type_strategy" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Drilling_type_strategy"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Reduced_cut_at_start" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Reduced_feed_at_start" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Depth_of_start" type="xs:double" minOccurs="0"/>
+   <xs:element name="Reduced_cut_at_end" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Reduced_feed_at_end" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Depth_of_end" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Drilling_operation-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Drilling_type_operation-group"/>
+ <xs:element name="Drilling" type="s2:Drilling" nillable="true" substitutionGroup="s2:Drilling_operation-group"/>
+ <xs:complexType name="Drilling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Center_drilling" type="s2:Center_drilling" nillable="true" substitutionGroup="s2:Drilling_operation-group"/>
+ <xs:complexType name="Center_drilling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Counter_sinking" type="s2:Counter_sinking" nillable="true" substitutionGroup="s2:Drilling_operation-group"/>
+ <xs:complexType name="Counter_sinking"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Multistep_drilling" type="s2:Multistep_drilling" nillable="true" substitutionGroup="s2:Drilling_operation-group"/>
+ <xs:complexType name="Multistep_drilling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Retract_distance" type="xs:double"/>
+   <xs:element name="First_depth" type="xs:double"/>
+   <xs:element name="Depth_of_step" type="xs:double"/>
+   <xs:element name="Dwell_time_step" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Boring_operation-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s2:Drilling_type_operation-group"/>
+ <xs:element name="Boring" type="s2:Boring" nillable="true" substitutionGroup="s2:Boring_operation-group"/>
+ <xs:complexType name="Boring"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Spindle_stop_at_bottom" type="xs:boolean"/>
+   <xs:element name="Depth_of_testcut" type="xs:double" minOccurs="0"/>
+   <xs:element name="Waiting_position" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Reaming" type="s2:Reaming" nillable="true" substitutionGroup="s2:Boring_operation-group"/>
+ <xs:complexType name="Reaming"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Spindle_stop_at_bottom" type="xs:boolean"/>
+   <xs:element name="Depth_of_testcut" type="xs:double" minOccurs="0"/>
+   <xs:element name="Waiting_position" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Back_boring" type="s2:Back_boring" nillable="true" substitutionGroup="s2:Drilling_type_operation-group"/>
+ <xs:complexType name="Back_boring"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tapping" type="s2:Tapping" nillable="true" substitutionGroup="s2:Drilling_type_operation-group"/>
+ <xs:complexType name="Tapping"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Compensation_chuck" type="xs:boolean"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Thread_drilling" type="s2:Thread_drilling" nillable="true" substitutionGroup="s2:Drilling_type_operation-group"/>
+ <xs:complexType name="Thread_drilling"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Retract_plane" type="xs:double" minOccurs="0"/>
+   <xs:element name="Start_point" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overcut_length" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_depth" type="xs:double" minOccurs="0"/>
+   <xs:element name="Previous_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Dwell_time_bottom" type="xs:double" minOccurs="0"/>
+   <xs:element name="Feed_on_retract" type="exp:positive" minOccurs="0"/>
+   <xs:element name="Its_machining_strategy" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s2:Drilling_type_strategy"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Helical_movement_on_forward" type="xs:boolean"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+</xs:schema>

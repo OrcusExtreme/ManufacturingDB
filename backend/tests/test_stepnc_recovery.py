@@ -643,7 +643,7 @@ def test_the_recovery_zip_rebuilds_everything(filled):
     filled.daemon()
     before, plans, master = _comparable(final_state(filled)), filled.plans(), tool_inserter.export_tool_master_xml()
     files = recovery_zip()
-    assert b"<insert_code>" in master and files["공구 마스터.xml"] == master and "공구 마스터.csv" not in files
+    assert b"<mdb:insert_code>" in master and files["공구 마스터.xml"] == master and "공구 마스터.csv" not in files
     assert {rel: data for rel, data in files.items() if "/STEPNC_Plans/" in rel} == \
         {rel: data for rel, data in filled.tree.items() if "/STEPNC_Plans/" in rel}
 

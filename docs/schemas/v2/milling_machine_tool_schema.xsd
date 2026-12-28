@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s3="urn:iso10303-28:schema/Milling_machine_tool_schema" xmlns:s1="urn:iso10303-28:schema/Machining_schema" targetNamespace="urn:iso10303-28:schema/Milling_machine_tool_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 14649-111:2010 milling_machine_tool_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Machining_schema" schemaLocation="machining_schema.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Milling_machine_cutting_tool-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Machining_tool-group"/>
+ <xs:element name="Cutting_component" type="s3:Cutting_component" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Cutting_component"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tool_functional_length" type="xs:double"/>
+   <xs:element name="Its_material" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Material"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Expected_tool_life" type="xs:double" minOccurs="0"/>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Drilling_cutting_tool-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s3:Milling_machine_cutting_tool-group"/>
+ <xs:element name="Drilling_cutting_tool" type="s3:Drilling_cutting_tool" nillable="true" substitutionGroup="s3:Drilling_cutting_tool-group"/>
+ <xs:complexType name="Drilling_cutting_tool"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Point_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Spotdrill" type="s3:Spotdrill" nillable="true" substitutionGroup="s3:Drilling_cutting_tool-group"/>
+ <xs:complexType name="Spotdrill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Point_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Counterbore" type="s3:Counterbore" nillable="true" substitutionGroup="s3:Drilling_cutting_tool-group"/>
+ <xs:complexType name="Counterbore"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Point_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Countersink" type="s3:Countersink" nillable="true" substitutionGroup="s3:Drilling_cutting_tool-group"/>
+ <xs:complexType name="Countersink"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Point_angle" type="xs:double"/>
+   <xs:element name="Minimum_cutting_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Maximum_usable_length" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Twist_drill-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s3:Drilling_cutting_tool-group"/>
+ <xs:element name="Twist_drill" type="s3:Twist_drill" nillable="true" substitutionGroup="s3:Twist_drill-group"/>
+ <xs:complexType name="Twist_drill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Point_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tapered_drill" type="s3:Tapered_drill" nillable="true" substitutionGroup="s3:Twist_drill-group"/>
+ <xs:complexType name="Tapered_drill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Point_angle" type="xs:double"/>
+   <xs:element name="Taper_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Spade_drill" type="s3:Spade_drill" nillable="true" substitutionGroup="s3:Drilling_cutting_tool-group"/>
+ <xs:complexType name="Spade_drill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Point_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Step_drill" type="s3:Step_drill" nillable="true" substitutionGroup="s3:Drilling_cutting_tool-group"/>
+ <xs:complexType name="Step_drill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Point_angle" type="xs:double"/>
+   <xs:element name="Diameters"><xs:simpleType><xs:restriction><xs:simpleType><xs:list itemType="xs:double"/></xs:simpleType><xs:minLength value="1"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Step_length"><xs:simpleType><xs:restriction><xs:simpleType><xs:list itemType="xs:double"/></xs:simpleType><xs:minLength value="1"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Milling_cutting_tool-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s3:Milling_machine_cutting_tool-group"/>
+ <xs:element name="Facemill" type="s3:Facemill" nillable="true" substitutionGroup="s3:Milling_cutting_tool-group"/>
+ <xs:complexType name="Facemill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Tool_cutting_edge_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Shouldermill" type="s3:Shouldermill" nillable="true" substitutionGroup="s3:Milling_cutting_tool-group"/>
+ <xs:complexType name="Shouldermill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Endmill-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s3:Milling_cutting_tool-group"/>
+ <xs:element name="Endmill" type="s3:Endmill" nillable="true" substitutionGroup="s3:Endmill-group"/>
+ <xs:complexType name="Endmill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Tool_cutting_edge_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Ballnose_endmill" type="s3:Ballnose_endmill" nillable="true" substitutionGroup="s3:Endmill-group"/>
+ <xs:complexType name="Ballnose_endmill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Tool_cutting_edge_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Bullnose_endmill" type="s3:Bullnose_endmill" nillable="true" substitutionGroup="s3:Endmill-group"/>
+ <xs:complexType name="Bullnose_endmill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Tool_cutting_edge_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Profiled_end_mill" type="s3:Profiled_end_mill" nillable="true" substitutionGroup="s3:Endmill-group"/>
+ <xs:complexType name="Profiled_end_mill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Tool_cutting_edge_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="T_slot_mill" type="s3:T_slot_mill" nillable="true" substitutionGroup="s3:Milling_cutting_tool-group"/>
+ <xs:complexType name="T_slot_mill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutting_width" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Dovetail_mill" type="s3:Dovetail_mill" nillable="true" substitutionGroup="s3:Milling_cutting_tool-group"/>
+ <xs:complexType name="Dovetail_mill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Included_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Side_mill" type="s3:Side_mill" nillable="true" substitutionGroup="s3:Milling_cutting_tool-group"/>
+ <xs:complexType name="Side_mill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Cutter_width" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Thread_mill" type="s3:Thread_mill" nillable="true" substitutionGroup="s3:Milling_cutting_tool-group"/>
+ <xs:complexType name="Thread_mill"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Number_of_effective_teeth" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Edge_radius" type="xs:double" minOccurs="0"/>
+   <xs:element name="Thread_form_type" type="xs:string"/>
+   <xs:element name="Thread_size" type="xs:double"/>
+   <xs:element name="Thread_pitch" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Reaming_cutting_tool-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s3:Milling_machine_cutting_tool-group"/>
+ <xs:element name="Reaming_cutting_tool" type="s3:Reaming_cutting_tool" nillable="true" substitutionGroup="s3:Reaming_cutting_tool-group"/>
+ <xs:complexType name="Reaming_cutting_tool"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Taper_length" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tapered_reamer" type="s3:Tapered_reamer" nillable="true" substitutionGroup="s3:Reaming_cutting_tool-group"/>
+ <xs:complexType name="Tapered_reamer"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Taper_length" type="xs:double"/>
+   <xs:element name="Taper_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Combined_drill_and_reamer" type="s3:Combined_drill_and_reamer" nillable="true" substitutionGroup="s3:Reaming_cutting_tool-group"/>
+ <xs:complexType name="Combined_drill_and_reamer"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Taper_length" type="xs:double"/>
+   <xs:element name="Drill_length" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rotating_boring_cutting_tool" type="s3:Rotating_boring_cutting_tool" nillable="true" substitutionGroup="s3:Milling_machine_cutting_tool-group"/>
+ <xs:complexType name="Rotating_boring_cutting_tool"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Retract_movement_forbidden" type="xs:boolean"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tapping_cutting_tool-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s3:Milling_machine_cutting_tool-group"/>
+ <xs:element name="Tapping_cutting_tool" type="s3:Tapping_cutting_tool" nillable="true" substitutionGroup="s3:Tapping_cutting_tool-group"/>
+ <xs:complexType name="Tapping_cutting_tool"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Thread_form_type" type="xs:string"/>
+   <xs:element name="Thread_size" type="xs:double"/>
+   <xs:element name="Thread_pitch" type="xs:double"/>
+   <xs:element name="Taper_thread_count" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Combined_drill_and_tap" type="s3:Combined_drill_and_tap" nillable="true" substitutionGroup="s3:Tapping_cutting_tool-group"/>
+ <xs:complexType name="Combined_drill_and_tap"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_cutting_edges"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s3:Cutting_component"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Overall_assembly_length" type="xs:double"/>
+   <xs:element name="Effective_cutting_diameter" type="xs:double"/>
+   <xs:element name="Maximum_depth_of_cut" type="xs:double"/>
+   <xs:element name="Hand_of_cut" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="left"/><xs:enumeration value="neutral"/><xs:enumeration value="right"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Coolant_through_tool" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Thread_form_type" type="xs:string"/>
+   <xs:element name="Thread_size" type="xs:double"/>
+   <xs:element name="Thread_pitch" type="xs:double"/>
+   <xs:element name="Taper_thread_count" type="xs:double"/>
+   <xs:element name="Drill_length" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+</xs:schema>

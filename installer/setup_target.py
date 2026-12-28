@@ -68,7 +68,11 @@ REQUIRED_MODULES = (
 )
 
 # ISO 14649 XML 규격 파일. docs 폴더에 있지만 문서가 아니라 실행 중에 읽는 파일이다 (없으면 공구 마스터를 못 바꾼다).
-XML_SCHEMA_FILES = ("docs/schemas/iso14649_tool_v1.xsd", "docs/schemas/iso14649_milling_plan_v1.xsd")
+# v2/ 는 표준 형식이다. iso14649_milling.xsd 를 열면 나머지 14개를 끌어오므로 하나라도 빠지면 여기서 드러난다.
+XML_SCHEMA_FILES = ("docs/schemas/iso14649_tool_v1.xsd", "docs/schemas/iso14649_milling_plan_v1.xsd",
+                    "docs/schemas/v2/iso14649_milling.xsd", "docs/schemas/v2/mdb_extension.xsd")
+# 표준에 무엇이 있는지 적은 사전. 표준 XML 을 읽고 쓰는 코드가 이것으로 검사한다
+XML_DICTIONARY_FILE = "docs/schemas/iso14649_express_dictionary.json"
 
 MY_INI_TEMPLATE = """\
 # Written by the Manufacturing DB installer (installer/setup_target.py).
@@ -845,6 +849,13 @@ def check_xml_schemas(app_dir):
             etree.XMLSchema(etree.parse(path))
         except Exception as e:      # noqa: BLE001 — lxml 이 없거나 파일이 깨졌거나 이름과 함께 보고한다
             problems.append(f"ISO 14649 XML 규격 파일({rel})을 쓸 수 없습니다: {e}")
+    path = os.path.join(app_dir, *XML_DICTIONARY_FILE.split("/"))
+    try:
+        with open(path, encoding="utf-8") as f:
+            if not json.load(f)["entities"]:
+                raise ValueError("엔티티가 하나도 없습니다")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        problems.append(f"ISO 14649 표준 사전({XML_DICTIONARY_FILE})을 쓸 수 없습니다: {e}")
     return problems
 
 

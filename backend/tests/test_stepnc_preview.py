@@ -25,6 +25,7 @@ import job_manager
 import parsers.stepnc_xml_parser as sp
 import tool_assignment as ta
 from DB.models import Job, Workplan
+from stepnc_binding import read_document
 from test_pipeline_two_files import NC_TEXT, XML_LATE
 from test_stepnc_xml_parser import (FOLDER, LEAD, OPERATION, PLAN, PLANS, REVISED, SAMPLE, STEP, _drop_first_move_of_second_step,
                                     _moves, changed, make_shop, nc_hash, remove, synth_plan)
@@ -321,15 +322,21 @@ def test_moves_follow_the_working_order():
 def test_names_of_exported_files(shop):
     shop.put(f"{PLANS}/작업 지시.xml", PLAN)
     shop.put(f"{FOLDER}/NC/O1234.nc", NC_TEXT)
+    shop.ready_for_the_standard()
     with shop.Session() as db:
         plan, nc = db.query(Workplan).order_by(Workplan.workplan_id)
-        assert sp.export_file(db, plan.workplan_id) == sp.ExportedPlan("작업 지시.xml", "STEPNC_XML", PLAN)
+        for fmt in sp.FORMATS:                                          # 계획은 어느 형식을 골라도 원문이다
+            assert sp.export_file(db, plan.workplan_id, fmt) == sp.ExportedPlan("작업 지시.xml", "STEPNC_XML", PLAN)
         for program, name in (("O1234.nc", "O1234"), ("O77.NC", "O77"), ("A.nc.B", "A.nc.B"), ("<P/1>", "_P_1_")):
             nc.program_code = program
             db.flush()
             made = sp.export_file(db, nc.workplan_id)
             assert (made.file_name, made.plan_source) == (f"{name}_generated_from_NC.xml", "NC")
-            assert sp.read_xml(made.content).get("generated_from") == "NC"
+            assert read_document(made.content).generated_from_nc
+            made = sp.export_file(db, nc.workplan_id, standard_only=True)
+            assert made.file_name == f"{name}_generated_from_NC_standard.xml" and read_document(made.content).generated_from_nc
+            made = sp.export_file(db, nc.workplan_id, "v1")
+            assert made.file_name == f"{name}_generated_from_NC_v1.xml" and sp.read_xml(made.content).get("generated_from") == "NC"
         with pytest.raises(sp.StepNcPlanError):
             sp.export_file(db, 999)
 

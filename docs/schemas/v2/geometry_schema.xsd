@@ -1,0 +1,211 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s5="urn:iso10303-28:schema/Geometry_schema" xmlns:s4="urn:iso10303-28:schema/Representation_schema" targetNamespace="urn:iso10303-28:schema/Geometry_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 10303-42 geometry_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Representation_schema" schemaLocation="representation_schema.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Geometric_representation_item-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s4:Representation_item-group"/>
+ <xs:element name="Point-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Cartesian_point-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Point-group"/>
+ <xs:element name="Cartesian_point" type="s5:Cartesian_point" nillable="true" substitutionGroup="s5:Cartesian_point-group"/>
+ <xs:complexType name="Cartesian_point"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Coordinates"><xs:simpleType><xs:restriction><xs:simpleType><xs:list itemType="xs:double"/></xs:simpleType><xs:minLength value="1"/><xs:maxLength value="3"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Direction" type="s5:Direction" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:complexType name="Direction"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Direction_ratios"><xs:simpleType><xs:restriction><xs:simpleType><xs:list itemType="xs:double"/></xs:simpleType><xs:minLength value="2"/><xs:maxLength value="3"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Vector" type="s5:Vector" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:complexType name="Vector"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Orientation"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Magnitude" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Placement-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Axis1_placement" type="s5:Axis1_placement" nillable="true" substitutionGroup="s5:Placement-group"/>
+ <xs:complexType name="Axis1_placement"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Location"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Axis" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Axis2_placement_3d" type="s5:Axis2_placement_3d" nillable="true" substitutionGroup="s5:Placement-group"/>
+ <xs:complexType name="Axis2_placement_3d"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Location"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Axis" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Ref_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Curve-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Line" type="s5:Line" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:complexType name="Line"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Pnt"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Dir"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Vector"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Conic-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Circle" type="s5:Circle" nillable="true" substitutionGroup="s5:Conic-group"/>
+ <xs:complexType name="Circle"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius" type="exp:positive"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Ellipse" type="s5:Ellipse" nillable="true" substitutionGroup="s5:Conic-group"/>
+ <xs:complexType name="Ellipse"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Semi_axis_1" type="exp:positive"/>
+   <xs:element name="Semi_axis_2" type="exp:positive"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Bounded_curve-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Polyline" type="s5:Polyline" nillable="true" substitutionGroup="s5:Bounded_curve-group"/>
+ <xs:complexType name="Polyline"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Points"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Trimmed_curve" type="s5:Trimmed_curve" nillable="true" substitutionGroup="s5:Bounded_curve-group"/>
+ <xs:complexType name="Trimmed_curve"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Basis_curve"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Curve-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Trim_1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="2"><xs:element ref="s5:Cartesian_point-group"/><xs:element name="Parameter_value-wrapper" type="xs:double"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Trim_2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="2"><xs:element ref="s5:Cartesian_point-group"/><xs:element name="Parameter_value-wrapper" type="xs:double"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Sense_agreement" type="xs:boolean"/>
+   <xs:element name="Master_representation"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="cartesian"/><xs:enumeration value="parameter"/><xs:enumeration value="unspecified"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Composite_curve-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Bounded_curve-group"/>
+ <xs:element name="Composite_curve" type="s5:Composite_curve" nillable="true" substitutionGroup="s5:Composite_curve-group"/>
+ <xs:complexType name="Composite_curve"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Segments"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s5:Composite_curve_segment-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Self_intersect" type="exp:logical"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Composite_curve_segment-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Composite_curve_segment" type="s5:Composite_curve_segment" nillable="true" substitutionGroup="s5:Composite_curve_segment-group"/>
+ <xs:complexType name="Composite_curve_segment"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Transition"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="discontinuous"/><xs:enumeration value="continuous"/><xs:enumeration value="cont_same_gradient"/><xs:enumeration value="cont_same_gradient_same_curvature"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Same_sense" type="xs:boolean"/>
+   <xs:element name="Parent_curve"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Curve-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="B_spline_curve-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Bounded_curve-group"/>
+ <xs:element name="B_spline_curve_with_knots" type="s5:B_spline_curve_with_knots" nillable="true" substitutionGroup="s5:B_spline_curve-group"/>
+ <xs:complexType name="B_spline_curve_with_knots"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Degree" type="xs:integer"/>
+   <xs:element name="Control_points_list"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Curve_form"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="polyline_form"/><xs:enumeration value="circular_arc"/><xs:enumeration value="elliptic_arc"/><xs:enumeration value="parabolic_arc"/><xs:enumeration value="hyperbolic_arc"/><xs:enumeration value="unspecified"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Closed_curve" type="exp:logical"/>
+   <xs:element name="Self_intersect" type="exp:logical"/>
+   <xs:element name="Knot_multiplicities"><xs:simpleType><xs:restriction><xs:simpleType><xs:list itemType="xs:integer"/></xs:simpleType><xs:minLength value="2"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Knots"><xs:simpleType><xs:restriction><xs:simpleType><xs:list itemType="xs:double"/></xs:simpleType><xs:minLength value="2"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Knot_spec"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="uniform_knots"/><xs:enumeration value="quasi_uniform_knots"/><xs:enumeration value="piecewise_bezier_knots"/><xs:enumeration value="unspecified"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Surface-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Elementary_surface-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Plane" type="s5:Plane" nillable="true" substitutionGroup="s5:Elementary_surface-group"/>
+ <xs:complexType name="Plane"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Cylindrical_surface" type="s5:Cylindrical_surface" nillable="true" substitutionGroup="s5:Elementary_surface-group"/>
+ <xs:complexType name="Cylindrical_surface"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius" type="exp:positive"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Conical_surface" type="s5:Conical_surface" nillable="true" substitutionGroup="s5:Elementary_surface-group"/>
+ <xs:complexType name="Conical_surface"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius" type="xs:double"/>
+   <xs:element name="Semi_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Spherical_surface" type="s5:Spherical_surface" nillable="true" substitutionGroup="s5:Elementary_surface-group"/>
+ <xs:complexType name="Spherical_surface"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius" type="exp:positive"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Toroidal_surface-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Elementary_surface-group"/>
+ <xs:element name="Toroidal_surface" type="s5:Toroidal_surface" nillable="true" substitutionGroup="s5:Toroidal_surface-group"/>
+ <xs:complexType name="Toroidal_surface"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Major_radius" type="exp:positive"/>
+   <xs:element name="Minor_radius" type="exp:positive"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Bounded_surface-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Axis2_placement_2d" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Placement-group"/>
+ <xs:element name="B_spline_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="B_spline_surface_with_knots" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="B_spline_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="B_spline_volume_with_knots" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Bezier_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:B_spline_curve-group"/>
+ <xs:element name="Bezier_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="Bezier_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Block_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Boundary_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Composite_curve-group"/>
+ <xs:element name="Bounded_pcurve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Bounded_surface_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Cartesian_transformation_operator" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Cartesian_transformation_operator_2d" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Cartesian_transformation_operator_3d" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Circular_involute" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Clothoid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Composite_curve_on_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Composite_curve-group"/>
+ <xs:element name="Curve_bounded_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="Curve_replica" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Cylindrical_point" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Cartesian_point-group"/>
+ <xs:element name="Cylindrical_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Degenerate_pcurve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Point-group"/>
+ <xs:element name="Degenerate_toroidal_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Toroidal_surface-group"/>
+ <xs:element name="Dupin_cyclide_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Elementary_surface-group"/>
+ <xs:element name="Eccentric_conical_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Ellipsoid_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Evaluated_degenerate_pcurve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Point-group"/>
+ <xs:element name="Fixed_reference_swept_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Geometric_representation_context" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Hexahedron_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Hyperbola" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Conic-group"/>
+ <xs:element name="Intersection_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Offset_curve_2d" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Offset_curve_3d" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Offset_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Oriented_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Outer_boundary_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Composite_curve-group"/>
+ <xs:element name="Parabola" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Conic-group"/>
+ <xs:element name="Pcurve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Point_in_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Point-group"/>
+ <xs:element name="Point_on_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Point-group"/>
+ <xs:element name="Point_on_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Point-group"/>
+ <xs:element name="Point_replica" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Point-group"/>
+ <xs:element name="Polar_point" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Cartesian_point-group"/>
+ <xs:element name="Pyramid_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Quasi_uniform_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:B_spline_curve-group"/>
+ <xs:element name="Quasi_uniform_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="Quasi_uniform_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Rational_b_spline_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:B_spline_curve-group"/>
+ <xs:element name="Rational_b_spline_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="Rational_b_spline_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Rectangular_composite_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="Rectangular_trimmed_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="Reparametrised_composite_curve_segment" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Composite_curve_segment-group"/>
+ <xs:element name="Seam_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Spherical_point" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Cartesian_point-group"/>
+ <xs:element name="Spherical_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Surface_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Curve-group"/>
+ <xs:element name="Surface_curve_swept_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Surface_of_linear_extrusion" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Surface_of_revolution" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Surface_patch" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Surface_replica" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Swept_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Surface-group"/>
+ <xs:element name="Tetrahedron_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Toroidal_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Uniform_curve" type="exp:Unchecked" nillable="true" substitutionGroup="s5:B_spline_curve-group"/>
+ <xs:element name="Uniform_surface" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Bounded_surface-group"/>
+ <xs:element name="Uniform_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Wedge_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+</xs:schema>

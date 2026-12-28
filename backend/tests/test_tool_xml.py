@@ -313,7 +313,7 @@ def test_wrong_attributes_name_the_attribute():
 @pytest.mark.parametrize("data, summary, problem", [
     (b"<tool_catalog><endmill></tool_catalog>", "XML 문법이 틀렸습니다.", "1행: Opening and ending tag mismatch"),
     (b"", "XML 문법이 틀렸습니다.", "Document is empty"),
-    (b"<WorkModel/>", "공구 카탈로그 XML 이 아닙니다.", "1행: 맨 바깥 태그가 <tool_catalog> 여야 합니다 (지금은 <WorkModel>)"),
+    (b"<WorkModel/>", "공구 카탈로그 XML 이 아닙니다.", "1행: 맨 바깥 태그가 표준 형식의 iso_10303_28 이나 옛 형식의 <tool_catalog> 여야 합니다 (지금은 <WorkModel>)"),
     (_tool("endmill", SIZE).encode(), "공구 카탈로그 XML 이 아닙니다.", "(지금은 <endmill>)"),
     (b'<!DOCTYPE t [<!ENTITY x SYSTEM "file:///C:/Windows/win.ini">]><tool_catalog>&x;</tool_catalog>',
      "공구 XML 로 받을 수 없는 파일입니다.", "DOCTYPE"),
@@ -412,19 +412,20 @@ def test_sample_catalog_keeps_its_extensions_and_survives_an_export():
 def test_export_writes_tools_whose_xml_is_missing_or_broken():
     kept, blank, broken = ({**T06, "tool_domain": "MILLING", **tool_xml.spec_xml_columns(T06)} for _ in range(3))
     blank["spec_xml"], broken["spec_xml"] = None, "<endmill"
-    first, *others = etree.fromstring(tool_xml.export_tool_catalog_xml([kept, blank, broken]), safe_xml_parser())
+    first, *others = etree.fromstring(tool_xml.export_tool_catalog_xml([kept, blank, broken], "v1"), safe_xml_parser())
     assert [etree.tostring(o).strip() for o in others] == [etree.tostring(first).strip()] * 2
 
 
 def test_blank_templates_are_served_by_class_or_tag():
     for name in (*ALLOWED_CLASSES, "cutting_component", "unknown_tool", None):
-        root = etree.fromstring(tool_xml.export_blank_template_xml(name), safe_xml_parser())
+        root = etree.fromstring(tool_xml.export_blank_template_xml(name, "v1"), safe_xml_parser())
         assert root.tag == ("unknown_tool" if name is None else name.lower())
         assert root.get("domain") == ("TURNING" if root.tag.upper() in TURNING else
                                       "MILLING" if root.tag.upper() in ALLOWED_CLASSES else "UNKNOWN")
     for name in ("LASER", "", "../examples/tool_catalog_milling_sample"):
-        with pytest.raises(ValueError, match="정해 둔 공구 종류가 아닙니다"):
-            tool_xml.export_blank_template_xml(name)
+        for fmt in tool_xml.FORMATS:
+            with pytest.raises(ValueError, match="정해 둔 공구 종류가 아닙니다"):
+                tool_xml.export_blank_template_xml(name, fmt)
 
 
 # ---------------------------------------------------------------------------

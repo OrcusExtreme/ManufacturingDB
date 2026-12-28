@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<touch_probe schema_version="1.0" domain="MILLING">
+  <identification>
+    <!-- 미장착 재고면 tool_code 태그 삭제 -->
+    <tool_code></tool_code>
+    <manufacturer></manufacturer>
+    <model_code></model_code>
+    <hand_of_cut>NEUTRAL</hand_of_cut>
+  </identification>
+  <geometry unit="mm" angle_unit="deg">
+    <cutter_diameter></cutter_diameter>   <!-- 장착 시 필수: 스타일러스 볼 직경 (mm) -->
+    <shank_diameter></shank_diameter>
+    <overall_length></overall_length>
+    <usable_length></usable_length>
+    <number_of_teeth>0</number_of_teeth>
+  </geometry>
+  <technology>
+    <coolant_through></coolant_through>   <!-- true / false -->
+  </technology>
+  <shopfloor>
+    <stock_count></stock_count>
+    <gauge_length></gauge_length>
+    <memo></memo>
+  </shopfloor>
+</touch_probe>

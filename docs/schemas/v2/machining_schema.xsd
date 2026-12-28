@@ -1,0 +1,1005 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s1="urn:iso10303-28:schema/Machining_schema" xmlns:s5="urn:iso10303-28:schema/Geometry_schema" xmlns:s6="urn:iso10303-28:schema/Geometric_model_schema" xmlns:s7="urn:iso10303-28:schema/Topology_schema" xmlns:s8="urn:iso10303-28:schema/Product_property_representation_schema" xmlns:s9="urn:iso10303-28:schema/Person_organization_schema" xmlns:s10="urn:iso10303-28:schema/Approval_schema" xmlns:s11="urn:iso10303-28:schema/Date_time_schema" xmlns:s12="urn:iso10303-28:schema/Aic_advanced_brep" targetNamespace="urn:iso10303-28:schema/Machining_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 14649-10:2004 machining_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Geometry_schema" schemaLocation="geometry_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Geometric_model_schema" schemaLocation="geometric_model_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Topology_schema" schemaLocation="topology_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Product_property_representation_schema" schemaLocation="product_property_representation_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Person_organization_schema" schemaLocation="person_organization_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Approval_schema" schemaLocation="approval_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Date_time_schema" schemaLocation="date_time_schema.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Aic_advanced_brep" schemaLocation="aic_advanced_brep.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Project" type="s1:Project" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Project"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Main_workplan"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workplan"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_workpieces"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_owner" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Person_and_address"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_release" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s11:Date_and_time"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_status" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s10:Approval"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Person_and_address" type="s1:Person_and_address" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Person_and_address"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_person"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s9:Person"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_address" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s9:Address"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Workpiece" type="s1:Workpiece" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Workpiece"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_material" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Material"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Global_tolerance" type="xs:double" minOccurs="0"/>
+   <xs:element name="Its_rawpiece" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_geometry" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s12:Advanced_brep_shape_representation"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_bounding_geometry" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s6:Block"/><xs:element ref="s6:Right_circular_cylinder"/><xs:element ref="s12:Advanced_brep_shape_representation"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Clamping_positions"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Material" type="s1:Material" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Material"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Standard_identifier" type="xs:string"/>
+   <xs:element name="Material_identifier" type="xs:string"/>
+   <xs:element name="Material_property"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Property_parameter-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Property_parameter-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Property_parameter" type="s1:Property_parameter" nillable="true" substitutionGroup="s1:Property_parameter-group"/>
+ <xs:complexType name="Property_parameter"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Parameter_name" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Descriptive_parameter" type="s1:Descriptive_parameter" nillable="true" substitutionGroup="s1:Property_parameter-group"/>
+ <xs:complexType name="Descriptive_parameter"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Parameter_name" type="xs:string"/>
+   <xs:element name="Descriptive_string" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Numeric_parameter" type="s1:Numeric_parameter" nillable="true" substitutionGroup="s1:Property_parameter-group"/>
+ <xs:complexType name="Numeric_parameter"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Parameter_name" type="xs:string"/>
+   <xs:element name="Its_parameter_value" type="xs:double"/>
+   <xs:element name="Its_parameter_unit" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Manufacturing_feature-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Region-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Manufacturing_feature-group"/>
+ <xs:element name="Region_projection" type="s1:Region_projection" nillable="true" substitutionGroup="s1:Region-group"/>
+ <xs:complexType name="Region_projection"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Proj_curve"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Proj_dir"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Region_surface_list" type="s1:Region_surface_list" nillable="true" substitutionGroup="s1:Region-group"/>
+ <xs:complexType name="Region_surface_list"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Surface_list"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s5:Bounded_surface-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Topological_region" type="s1:Topological_region" nillable="true" substitutionGroup="s1:Region-group"/>
+ <xs:complexType name="Topological_region"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Name" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Two5d_manufacturing_feature-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Manufacturing_feature-group"/>
+ <xs:element name="Machining_feature-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Two5d_manufacturing_feature-group"/>
+ <xs:element name="Planar_face" type="s1:Planar_face" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:complexType name="Planar_face"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Course_of_travel"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Removal_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_profile"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Face_boundary" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Closed_profile-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_boss"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Boss"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Pocket-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:element name="Closed_pocket" type="s1:Closed_pocket" nillable="true" substitutionGroup="s1:Pocket-group"/>
+ <xs:complexType name="Closed_pocket"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_boss"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Boss"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Slope" type="xs:double" minOccurs="0"/>
+   <xs:element name="Bottom_condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Pocket_bottom_condition-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Planar_radius" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Orthogonal_radius" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Closed_profile-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Open_pocket" type="s1:Open_pocket" nillable="true" substitutionGroup="s1:Pocket-group"/>
+ <xs:complexType name="Open_pocket"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_boss"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Boss"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Slope" type="xs:double" minOccurs="0"/>
+   <xs:element name="Bottom_condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Pocket_bottom_condition-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Planar_radius" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Orthogonal_radius" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Open_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Open_profile-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Wall_boundary" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Open_profile-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Pocket_bottom_condition-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Through_pocket_bottom_condition" type="s1:Through_pocket_bottom_condition" nillable="true" substitutionGroup="s1:Pocket_bottom_condition-group"/>
+ <xs:complexType name="Through_pocket_bottom_condition"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Planar_pocket_bottom_condition" type="s1:Planar_pocket_bottom_condition" nillable="true" substitutionGroup="s1:Pocket_bottom_condition-group"/>
+ <xs:complexType name="Planar_pocket_bottom_condition"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Radiused_pocket_bottom_condition" type="s1:Radiused_pocket_bottom_condition" nillable="true" substitutionGroup="s1:Pocket_bottom_condition-group"/>
+ <xs:complexType name="Radiused_pocket_bottom_condition"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Floor_radius_center"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Floor_radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="General_pocket_bottom_condition" type="s1:General_pocket_bottom_condition" nillable="true" substitutionGroup="s1:Pocket_bottom_condition-group"/>
+ <xs:complexType name="General_pocket_bottom_condition"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Region-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Slot" type="s1:Slot" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:complexType name="Slot"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Course_of_travel"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Travel_path-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Swept_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Open_profile-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="End_conditions"><xs:complexType><xs:choice minOccurs="0" maxOccurs="2"><xs:element ref="s1:Slot_end_type-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Slot_end_type-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Woodruff_slot_end_type" type="s1:Woodruff_slot_end_type" nillable="true" substitutionGroup="s1:Slot_end_type-group"/>
+ <xs:complexType name="Woodruff_slot_end_type"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Radiused_slot_end_type" type="s1:Radiused_slot_end_type" nillable="true" substitutionGroup="s1:Slot_end_type-group"/>
+ <xs:complexType name="Radiused_slot_end_type"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Flat_slot_end_type" type="s1:Flat_slot_end_type" nillable="true" substitutionGroup="s1:Slot_end_type-group"/>
+ <xs:complexType name="Flat_slot_end_type"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Corner_radius1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Corner_radius2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Loop_slot_end_type" type="s1:Loop_slot_end_type" nillable="true" substitutionGroup="s1:Slot_end_type-group"/>
+ <xs:complexType name="Loop_slot_end_type"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Open_slot_end_type" type="s1:Open_slot_end_type" nillable="true" substitutionGroup="s1:Slot_end_type-group"/>
+ <xs:complexType name="Open_slot_end_type"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Step" type="s1:Step" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:complexType name="Step"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Open_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Wall_boundary" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Vee_profile"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_boss"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Boss"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Profile_feature-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:element name="General_outside_profile" type="s1:General_outside_profile" nillable="true" substitutionGroup="s1:Profile_feature-group"/>
+ <xs:complexType name="General_outside_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_swept_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Profile-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Shape_profile-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Profile_feature-group"/>
+ <xs:element name="Through_profile_floor" type="s1:Through_profile_floor" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Through_profile_floor"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Profile_floor-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="General_profile_floor" type="s1:General_profile_floor" nillable="true" substitutionGroup="s1:Profile_floor-group"/>
+ <xs:complexType name="General_profile_floor"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Floor_radius" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Numeric_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Start_or_end" type="xs:boolean"/>
+   <xs:element name="Floor"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s7:Face-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Planar_profile_floor" type="s1:Planar_profile_floor" nillable="true" substitutionGroup="s1:Profile_floor-group"/>
+ <xs:complexType name="Planar_profile_floor"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Floor_radius" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Numeric_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Start_or_end" type="xs:boolean"/>
+   <xs:element name="Floor"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Plane"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="General_shape_profile" type="s1:General_shape_profile" nillable="true" substitutionGroup="s1:Shape_profile-group"/>
+ <xs:complexType name="General_shape_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_swept_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Floor_condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Through_profile_floor"/><xs:element ref="s1:Profile_floor-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Removal_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Profile-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Partial_circular_shape_profile" type="s1:Partial_circular_shape_profile" nillable="true" substitutionGroup="s1:Shape_profile-group"/>
+ <xs:complexType name="Partial_circular_shape_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_swept_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Floor_condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Through_profile_floor"/><xs:element ref="s1:Profile_floor-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Removal_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Open_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Partial_circular_profile"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Circular_closed_shape_profile" type="s1:Circular_closed_shape_profile" nillable="true" substitutionGroup="s1:Shape_profile-group"/>
+ <xs:complexType name="Circular_closed_shape_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_swept_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Floor_condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Through_profile_floor"/><xs:element ref="s1:Profile_floor-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Removal_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Closed_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Circular_closed_profile"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rectangular_open_shape_profile" type="s1:Rectangular_open_shape_profile" nillable="true" substitutionGroup="s1:Shape_profile-group"/>
+ <xs:complexType name="Rectangular_open_shape_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_swept_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Floor_condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Through_profile_floor"/><xs:element ref="s1:Profile_floor-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Removal_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Open_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Square_u_profile"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rectangular_closed_shape_profile" type="s1:Rectangular_closed_shape_profile" nillable="true" substitutionGroup="s1:Shape_profile-group"/>
+ <xs:complexType name="Rectangular_closed_shape_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_swept_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Floor_condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Through_profile_floor"/><xs:element ref="s1:Profile_floor-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Removal_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Closed_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Rectangular_closed_profile"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Round_hole" type="s1:Round_hole" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:complexType name="Round_hole"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Diameter"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Change_in_diameter" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Diameter_taper"/><xs:element ref="s1:Angle_taper"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Bottom_condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Hole_bottom_condition-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Diameter_taper" type="s1:Diameter_taper" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Diameter_taper"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Final_diameter"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Angle_taper" type="s1:Angle_taper" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Angle_taper"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Hole_bottom_condition-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Through_bottom_condition" type="s1:Through_bottom_condition" nillable="true" substitutionGroup="s1:Hole_bottom_condition-group"/>
+ <xs:complexType name="Through_bottom_condition"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Blind_bottom_condition-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Hole_bottom_condition-group"/>
+ <xs:element name="Flat_hole_bottom" type="s1:Flat_hole_bottom" nillable="true" substitutionGroup="s1:Blind_bottom_condition-group"/>
+ <xs:complexType name="Flat_hole_bottom"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Flat_with_radius_hole_bottom" type="s1:Flat_with_radius_hole_bottom" nillable="true" substitutionGroup="s1:Blind_bottom_condition-group"/>
+ <xs:complexType name="Flat_with_radius_hole_bottom"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Corner_radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Spherical_hole_bottom" type="s1:Spherical_hole_bottom" nillable="true" substitutionGroup="s1:Blind_bottom_condition-group"/>
+ <xs:complexType name="Spherical_hole_bottom"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Conical_hole_bottom" type="s1:Conical_hole_bottom" nillable="true" substitutionGroup="s1:Blind_bottom_condition-group"/>
+ <xs:complexType name="Conical_hole_bottom"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Tip_angle" type="xs:double"/>
+   <xs:element name="Tip_radius" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Toolpath_feature" type="s1:Toolpath_feature" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:complexType name="Toolpath_feature"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Boss" type="s1:Boss" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:complexType name="Boss"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Closed_profile-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Slope" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Spherical_cap" type="s1:Spherical_cap" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:complexType name="Spherical_cap"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Internal_angle"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Numeric_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Numeric_parameter"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rounded_end" type="s1:Rounded_end" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:complexType name="Rounded_end"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Course_of_travel"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Linear_path"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Partial_circular_boundary"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Partial_circular_profile"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Compound_feature-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Two5d_manufacturing_feature-group"/>
+ <xs:element name="Compound_feature" type="s1:Compound_feature" nillable="true" substitutionGroup="s1:Compound_feature-group"/>
+ <xs:complexType name="Compound_feature"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Elements"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s1:Machining_feature-group"/><xs:element ref="s1:Transition_feature-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Counterbore_hole" type="s1:Counterbore_hole" nillable="true" substitutionGroup="s1:Compound_feature-group"/>
+ <xs:complexType name="Counterbore_hole"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Elements"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s1:Machining_feature-group"/><xs:element ref="s1:Transition_feature-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Countersunk_hole" type="s1:Countersunk_hole" nillable="true" substitutionGroup="s1:Compound_feature-group"/>
+ <xs:complexType name="Countersunk_hole"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Elements"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s1:Machining_feature-group"/><xs:element ref="s1:Transition_feature-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Replicate_feature-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Two5d_manufacturing_feature-group"/>
+ <xs:element name="Circular_pattern" type="s1:Circular_pattern" nillable="true" substitutionGroup="s1:Replicate_feature-group"/>
+ <xs:complexType name="Circular_pattern"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Replicate_base_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Two5d_manufacturing_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Angle_increment" type="xs:double"/>
+   <xs:element name="Number_of_feature" type="xs:integer"/>
+   <xs:element name="Relocated_base_feature"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Circular_offset"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Missing_base_feature"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Circular_omit"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Base_feature_diameter" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Base_feature_rotation" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Circular_offset" type="s1:Circular_offset" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Circular_offset"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Angular_offset" type="xs:double"/>
+   <xs:element name="Index" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Circular_omit" type="s1:Circular_omit" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Circular_omit"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Index" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rectangular_pattern" type="s1:Rectangular_pattern" nillable="true" substitutionGroup="s1:Replicate_feature-group"/>
+ <xs:complexType name="Rectangular_pattern"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Replicate_base_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Two5d_manufacturing_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Spacing"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Number_of_rows" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Number_of_columns" type="xs:integer"/>
+   <xs:element name="Row_spacing" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Row_layout_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Relocated_base_feature"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Rectangular_offset"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Missing_base_feature"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Rectangular_omit"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rectangular_offset" type="s1:Rectangular_offset" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Rectangular_offset"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Offset_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Offset_distance" type="xs:double"/>
+   <xs:element name="Row_index" type="xs:integer"/>
+   <xs:element name="Column_index" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rectangular_omit" type="s1:Rectangular_omit" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Rectangular_omit"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Row_index" type="xs:integer"/>
+   <xs:element name="Column_index" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="General_pattern" type="s1:General_pattern" nillable="true" substitutionGroup="s1:Replicate_feature-group"/>
+ <xs:complexType name="General_pattern"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Replicate_base_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Two5d_manufacturing_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Replicate_locations"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Transition_feature-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Manufacturing_feature-group"/>
+ <xs:element name="Chamfer" type="s1:Chamfer" nillable="true" substitutionGroup="s1:Transition_feature-group"/>
+ <xs:complexType name="Chamfer"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="First_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Second_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Angle_to_plane" type="xs:double"/>
+   <xs:element name="First_offset_amount"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Edge_round" type="s1:Edge_round" nillable="true" substitutionGroup="s1:Transition_feature-group"/>
+ <xs:complexType name="Edge_round"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="First_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Second_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="First_offset_amount" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Second_offset_amount" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Thread-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Machining_feature-group"/>
+ <xs:element name="Partial_area_definition" type="s1:Partial_area_definition" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Partial_area_definition"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Effective_length" type="xs:double"/>
+   <xs:element name="Placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Maximum_length" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Catalogue_thread" type="s1:Catalogue_thread" nillable="true" substitutionGroup="s1:Thread-group"/>
+ <xs:complexType name="Catalogue_thread"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Partial_profile"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Partial_area_definition"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Applied_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s1:Machining_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Inner_or_outer_thread" type="xs:boolean"/>
+   <xs:element name="Qualifier" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Descriptive_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Fit_class"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Descriptive_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Form"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Descriptive_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Major_diameter" type="xs:double"/>
+   <xs:element name="Number_of_threads"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Numeric_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Thread_hand"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Descriptive_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Documentation"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Specification"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Specification" type="s1:Specification" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Specification"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Constraint"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Specification_usage_constraint"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Specification_id" type="xs:string"/>
+   <xs:element name="Specification_description" type="xs:string" minOccurs="0"/>
+   <xs:element name="Specification_class" type="xs:string" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Specification_usage_constraint" type="s1:Specification_usage_constraint" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Specification_usage_constraint"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Element" type="xs:string"/>
+   <xs:element name="Class_id" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Defined_thread" type="s1:Defined_thread" nillable="true" substitutionGroup="s1:Thread-group"/>
+ <xs:complexType name="Defined_thread"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operations"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Feature_placement"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Partial_profile"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Partial_area_definition"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Applied_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s1:Machining_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Inner_or_outer_thread" type="xs:boolean"/>
+   <xs:element name="Qualifier" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Descriptive_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Fit_class"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Descriptive_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Form"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Descriptive_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Major_diameter" type="xs:double"/>
+   <xs:element name="Number_of_threads"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Numeric_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Thread_hand"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Descriptive_parameter"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Pitch_diameter" type="xs:double"/>
+   <xs:element name="Minor_diameter" type="xs:double" minOccurs="0"/>
+   <xs:element name="Crest" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Profile-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Open_profile-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Profile-group"/>
+ <xs:element name="Linear_profile" type="s1:Linear_profile" nillable="true" substitutionGroup="s1:Open_profile-group"/>
+ <xs:complexType name="Linear_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_length"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Numeric_parameter"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Square_u_profile" type="s1:Square_u_profile" nillable="true" substitutionGroup="s1:Open_profile-group"/>
+ <xs:complexType name="Square_u_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Width"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="First_radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="First_angle" type="xs:double"/>
+   <xs:element name="Second_radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Second_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rounded_u_profile" type="s1:Rounded_u_profile" nillable="true" substitutionGroup="s1:Open_profile-group"/>
+ <xs:complexType name="Rounded_u_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Width"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tee_profile" type="s1:Tee_profile" nillable="true" substitutionGroup="s1:Open_profile-group"/>
+ <xs:complexType name="Tee_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="First_angle" type="xs:double"/>
+   <xs:element name="Second_angle" type="xs:double"/>
+   <xs:element name="Cross_bar_width"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Cross_bar_depth"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Width"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="First_offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Second_offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Vee_profile" type="s1:Vee_profile" nillable="true" substitutionGroup="s1:Open_profile-group"/>
+ <xs:complexType name="Vee_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_angle" type="xs:double"/>
+   <xs:element name="Tilt_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Partial_circular_profile" type="s1:Partial_circular_profile" nillable="true" substitutionGroup="s1:Open_profile-group"/>
+ <xs:complexType name="Partial_circular_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Sweep_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="General_profile" type="s1:General_profile" nillable="true" substitutionGroup="s1:Open_profile-group"/>
+ <xs:complexType name="General_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_profile"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Closed_profile-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Profile-group"/>
+ <xs:element name="Rectangular_closed_profile" type="s1:Rectangular_closed_profile" nillable="true" substitutionGroup="s1:Closed_profile-group"/>
+ <xs:complexType name="Rectangular_closed_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_width"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Profile_length"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Circular_closed_profile" type="s1:Circular_closed_profile" nillable="true" substitutionGroup="s1:Closed_profile-group"/>
+ <xs:complexType name="Circular_closed_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Diameter"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Ngon_profile" type="s1:Ngon_profile" nillable="true" substitutionGroup="s1:Closed_profile-group"/>
+ <xs:complexType name="Ngon_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Diameter"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Number_of_sides" type="xs:integer"/>
+   <xs:element name="Circumscribed_or_across_flats" type="xs:boolean"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="General_closed_profile" type="s1:General_closed_profile" nillable="true" substitutionGroup="s1:Closed_profile-group"/>
+ <xs:complexType name="General_closed_profile"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Closed_profile_shape"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Travel_path-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="General_path" type="s1:General_path" nillable="true" substitutionGroup="s1:Travel_path-group"/>
+ <xs:complexType name="General_path"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Swept_path"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Linear_path" type="s1:Linear_path" nillable="true" substitutionGroup="s1:Travel_path-group"/>
+ <xs:complexType name="Linear_path"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Distance"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Circular_path-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Travel_path-group"/>
+ <xs:element name="Complete_circular_path" type="s1:Complete_circular_path" nillable="true" substitutionGroup="s1:Circular_path-group"/>
+ <xs:complexType name="Complete_circular_path"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Partial_circular_path" type="s1:Partial_circular_path" nillable="true" substitutionGroup="s1:Circular_path-group"/>
+ <xs:complexType name="Partial_circular_path"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Placement" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Sweep_angle" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Surface_texture_parameter" type="s1:Surface_texture_parameter" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Surface_texture_parameter"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_value" type="xs:double"/>
+   <xs:element name="Parameter_name" type="xs:string"/>
+   <xs:element name="Measuring_method" type="xs:string"/>
+   <xs:element name="Parameter_index" type="xs:string" minOccurs="0"/>
+   <xs:element name="Applied_surfaces"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s1:Machined_surface"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Machined_surface" type="s1:Machined_surface" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Machined_surface"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_machining_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Surface_element"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="bottom"/><xs:enumeration value="side"/><xs:enumeration value="bottom_and_side"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Executable-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Workingstep-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Executable-group"/>
+ <xs:element name="Machining_workingstep" type="s1:Machining_workingstep" nillable="true" substitutionGroup="s1:Workingstep-group"/>
+ <xs:complexType name="Machining_workingstep"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_secplane"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_feature"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Manufacturing_feature-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_operation"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_operation-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_effect" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:In_process_geometry"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="In_process_geometry" type="s1:In_process_geometry" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="In_process_geometry"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="As_is" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s8:Shape_representation"/><xs:element ref="s12:Advanced_brep_shape_representation"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="To_be" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s8:Shape_representation"/><xs:element ref="s12:Advanced_brep_shape_representation"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Removal" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s8:Shape_representation"/><xs:element ref="s12:Advanced_brep_shape_representation"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Rapid_movement-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Workingstep-group"/>
+ <xs:element name="Rapid_movement" type="s1:Rapid_movement" nillable="true" substitutionGroup="s1:Rapid_movement-group"/>
+ <xs:complexType name="Rapid_movement"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_secplane"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Return_home" type="s1:Return_home" nillable="true" substitutionGroup="s1:Rapid_movement-group"/>
+ <xs:complexType name="Return_home"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_secplane"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Touch_probing-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Workingstep-group"/>
+ <xs:element name="Workpiece_probing" type="s1:Workpiece_probing" nillable="true" substitutionGroup="s1:Touch_probing-group"/>
+ <xs:complexType name="Workpiece_probing"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_secplane"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Measured_offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Start_position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_direction"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Expected_value"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_probe"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Touch_probe"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Workpiece_complete_probing" type="s1:Workpiece_complete_probing" nillable="true" substitutionGroup="s1:Touch_probing-group"/>
+ <xs:complexType name="Workpiece_complete_probing"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_secplane"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Measured_offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Probing_distance"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toleranced_length_measure"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_probe"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Touch_probe"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Computed_offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Offset_vector"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Touch_probe" type="s1:Touch_probe" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Touch_probe"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Offset_vector" type="s1:Offset_vector" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Offset_vector"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Translate"><xs:complexType><xs:choice minOccurs="3" maxOccurs="3"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Rotate" minOccurs="0"><xs:complexType><xs:choice minOccurs="3" maxOccurs="3"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tool_probing-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Touch_probing-group"/>
+ <xs:element name="Machining_tool-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Tool_length_probing" type="s1:Tool_length_probing" nillable="true" substitutionGroup="s1:Tool_probing-group"/>
+ <xs:complexType name="Tool_length_probing"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_secplane"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Measured_offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Max_wear" type="xs:double"/>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tool_radius_probing" type="s1:Tool_radius_probing" nillable="true" substitutionGroup="s1:Tool_probing-group"/>
+ <xs:complexType name="Tool_radius_probing"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_secplane"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_toolpath" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_list"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_tool_direction" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Tool_direction-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Measured_offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Offset"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Max_wear" type="xs:double"/>
+   <xs:element name="Its_tool"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machining_tool-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Nc_function-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Executable-group"/>
+ <xs:element name="Display_message" type="s1:Display_message" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Display_message"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_text" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Optional_stop" type="s1:Optional_stop" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Optional_stop"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Program_stop" type="s1:Program_stop" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Program_stop"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Set_mark" type="s1:Set_mark" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Set_mark"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Wait_for_mark" type="s1:Wait_for_mark" nillable="true" substitutionGroup="s1:Nc_function-group"/>
+ <xs:complexType name="Wait_for_mark"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_channel"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Channel"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Program_structure-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Executable-group"/>
+ <xs:element name="Workplan" type="s1:Workplan" nillable="true" substitutionGroup="s1:Program_structure-group"/>
+ <xs:complexType name="Workplan"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_elements"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Executable-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_channel" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Channel"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_setup" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Setup"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_effect" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:In_process_geometry"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Channel" type="s1:Channel" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Channel"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Setup" type="s1:Setup" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Setup"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_origin" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_secplane"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Elementary_surface-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_workpiece_setup"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Workpiece_setup"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Workpiece_setup" type="s1:Workpiece_setup" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Workpiece_setup"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_workpiece"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Workpiece"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_origin"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_offset" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Offset_vector"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_restricted_area" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_surface-group"/><xs:element ref="s6:Block"/><xs:element ref="s6:Right_circular_cylinder"/><xs:element ref="s12:Advanced_brep_shape_representation"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_instructions"><xs:complexType><xs:choice minOccurs="0" maxOccurs="unbounded"><xs:element ref="s1:Setup_instruction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Setup_instruction" type="s1:Setup_instruction" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Setup_instruction"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Description" type="xs:string" minOccurs="0"/>
+   <xs:element name="External_document" type="xs:string" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Parallel" type="s1:Parallel" nillable="true" substitutionGroup="s1:Program_structure-group"/>
+ <xs:complexType name="Parallel"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Branches"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s1:Executable-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Non_sequential" type="s1:Non_sequential" nillable="true" substitutionGroup="s1:Program_structure-group"/>
+ <xs:complexType name="Non_sequential"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_elements"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s1:Executable-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Selective" type="s1:Selective" nillable="true" substitutionGroup="s1:Program_structure-group"/>
+ <xs:complexType name="Selective"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_elements"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s1:Executable-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="If_statement" type="s1:If_statement" nillable="true" substitutionGroup="s1:Program_structure-group"/>
+ <xs:complexType name="If_statement"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Boolean_expression-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="True_branch"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Executable-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="False_branch" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Executable-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="While_statement" type="s1:While_statement" nillable="true" substitutionGroup="s1:Program_structure-group"/>
+ <xs:complexType name="While_statement"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Condition"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Boolean_expression-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Body"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Executable-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Assignment" type="s1:Assignment" nillable="true" substitutionGroup="s1:Program_structure-group"/>
+ <xs:complexType name="Assignment"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_id" type="xs:string"/>
+   <xs:element name="Its_lvalue"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_rvalue"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_constant"/><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Nc_variable" type="s1:Nc_variable" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Nc_variable"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_name" type="xs:string"/>
+   <xs:element name="Initial_value" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Nc_constant" type="s1:Nc_constant" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Nc_constant"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_name" type="xs:string"/>
+   <xs:element name="Its_value" type="xs:double" minOccurs="0"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Boolean_expression-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Unary_boolean_expression-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Boolean_expression-group"/>
+ <xs:element name="Not_expression" type="s1:Not_expression" nillable="true" substitutionGroup="s1:Unary_boolean_expression-group"/>
+ <xs:complexType name="Not_expression"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operand"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Boolean_expression-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Binary_boolean_expression-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Boolean_expression-group"/>
+ <xs:element name="Xor_expression" type="s1:Xor_expression" nillable="true" substitutionGroup="s1:Binary_boolean_expression-group"/>
+ <xs:complexType name="Xor_expression"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operand1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Boolean_expression-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Operand2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Boolean_expression-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Multiple_arity_boolean_expression-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Boolean_expression-group"/>
+ <xs:element name="And_expression" type="s1:And_expression" nillable="true" substitutionGroup="s1:Multiple_arity_boolean_expression-group"/>
+ <xs:complexType name="And_expression"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operands"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s1:Boolean_expression-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Or_expression" type="s1:Or_expression" nillable="true" substitutionGroup="s1:Multiple_arity_boolean_expression-group"/>
+ <xs:complexType name="Or_expression"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operands"><xs:complexType><xs:choice minOccurs="2" maxOccurs="unbounded"><xs:element ref="s1:Boolean_expression-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Comparison_expression-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Boolean_expression-group"/>
+ <xs:element name="Comparison_equal" type="s1:Comparison_equal" nillable="true" substitutionGroup="s1:Comparison_expression-group"/>
+ <xs:complexType name="Comparison_equal"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operand1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Operand2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_constant"/><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Comparison_not_equal" type="s1:Comparison_not_equal" nillable="true" substitutionGroup="s1:Comparison_expression-group"/>
+ <xs:complexType name="Comparison_not_equal"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operand1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Operand2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_constant"/><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Comparison_greater" type="s1:Comparison_greater" nillable="true" substitutionGroup="s1:Comparison_expression-group"/>
+ <xs:complexType name="Comparison_greater"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operand1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Operand2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_constant"/><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Comparison_greater_equal" type="s1:Comparison_greater_equal" nillable="true" substitutionGroup="s1:Comparison_expression-group"/>
+ <xs:complexType name="Comparison_greater_equal"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operand1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Operand2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_constant"/><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Comparison_less" type="s1:Comparison_less" nillable="true" substitutionGroup="s1:Comparison_expression-group"/>
+ <xs:complexType name="Comparison_less"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operand1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Operand2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_constant"/><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Comparison_less_equal" type="s1:Comparison_less_equal" nillable="true" substitutionGroup="s1:Comparison_expression-group"/>
+ <xs:complexType name="Comparison_less_equal"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Operand1"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Operand2"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Nc_constant"/><xs:element ref="s1:Nc_variable"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Operation-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Toolpath_list" type="s1:Toolpath_list" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Toolpath_list"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_list"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s1:Toolpath-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Tool_direction-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Two_axes" type="s1:Two_axes" nillable="true" substitutionGroup="s1:Tool_direction-group"/>
+ <xs:complexType name="Two_axes"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Three_axes" type="s1:Three_axes" nillable="true" substitutionGroup="s1:Tool_direction-group"/>
+ <xs:complexType name="Three_axes"><xs:complexContent><xs:extension base="exp:Entity"></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Machining_operation-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Operation-group"/>
+ <xs:element name="Technology-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Machine_functions-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Toolpath-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Toolpath_speed" type="s1:Toolpath_speed" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Toolpath_speed"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Speed"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Feedstop" type="s1:Feedstop" nillable="true" substitutionGroup="s1:Toolpath-group"/>
+ <xs:complexType name="Feedstop"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_priority" type="xs:boolean"/>
+   <xs:element name="Its_type"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="approach"/><xs:enumeration value="lift"/><xs:enumeration value="connect"/><xs:enumeration value="non_contact"/><xs:enumeration value="contact"/><xs:enumeration value="trajectory_path"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_speed" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_speed"/><xs:element name="Positive_ratio_measure-wrapper" type="exp:positive"/><xs:element name="Speed_name-wrapper"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="rapid"/></xs:restriction></xs:simpleType></xs:element></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Dwell" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Trajectory-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Toolpath-group"/>
+ <xs:element name="Cutter_location_trajectory" type="s1:Cutter_location_trajectory" nillable="true" substitutionGroup="s1:Trajectory-group"/>
+ <xs:complexType name="Cutter_location_trajectory"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_priority" type="xs:boolean"/>
+   <xs:element name="Its_type"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="approach"/><xs:enumeration value="lift"/><xs:enumeration value="connect"/><xs:enumeration value="non_contact"/><xs:enumeration value="contact"/><xs:enumeration value="trajectory_path"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_speed" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_speed"/><xs:element name="Positive_ratio_measure-wrapper" type="exp:positive"/><xs:element name="Speed_name-wrapper"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="rapid"/></xs:restriction></xs:simpleType></xs:element></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_direction" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Its_material_removal_depth" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/><xs:element name="Length_measure-wrapper" type="xs:double"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_material_removal_overcut" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/><xs:element name="Length_measure-wrapper" type="xs:double"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_material_removal_total_volume" type="xs:double" minOccurs="0"/>
+   <xs:element name="Basiccurve"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_toolaxis" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Surface_normal" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Cutter_contact_trajectory" type="s1:Cutter_contact_trajectory" nillable="true" substitutionGroup="s1:Trajectory-group"/>
+ <xs:complexType name="Cutter_contact_trajectory"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_priority" type="xs:boolean"/>
+   <xs:element name="Its_type"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="approach"/><xs:enumeration value="lift"/><xs:enumeration value="connect"/><xs:enumeration value="non_contact"/><xs:enumeration value="contact"/><xs:enumeration value="trajectory_path"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_speed" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_speed"/><xs:element name="Positive_ratio_measure-wrapper" type="exp:positive"/><xs:element name="Speed_name-wrapper"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="rapid"/></xs:restriction></xs:simpleType></xs:element></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_direction" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Its_material_removal_depth" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/><xs:element name="Length_measure-wrapper" type="xs:double"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_material_removal_overcut" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/><xs:element name="Length_measure-wrapper" type="xs:double"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_material_removal_total_volume" type="xs:double" minOccurs="0"/>
+   <xs:element name="Basiccurve"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s1:Curve_with_normal_vector"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_toolaxis" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_contact_type" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="side"/><xs:enumeration value="front"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Curve_with_normal_vector" type="s1:Curve_with_normal_vector" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Curve_with_normal_vector"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Basiccurve"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Surface_normal"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Axis_trajectory" type="s1:Axis_trajectory" nillable="true" substitutionGroup="s1:Trajectory-group"/>
+ <xs:complexType name="Axis_trajectory"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_priority" type="xs:boolean"/>
+   <xs:element name="Its_type"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="approach"/><xs:enumeration value="lift"/><xs:enumeration value="connect"/><xs:enumeration value="non_contact"/><xs:enumeration value="contact"/><xs:enumeration value="trajectory_path"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_speed" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_speed"/><xs:element name="Positive_ratio_measure-wrapper" type="exp:positive"/><xs:element name="Speed_name-wrapper"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="rapid"/></xs:restriction></xs:simpleType></xs:element></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_direction" type="xs:boolean" minOccurs="0"/>
+   <xs:element name="Its_material_removal_depth" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/><xs:element name="Length_measure-wrapper" type="xs:double"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_material_removal_overcut" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/><xs:element name="Length_measure-wrapper" type="xs:double"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_material_removal_total_volume" type="xs:double" minOccurs="0"/>
+   <xs:element name="Axis_list"><xs:complexType><xs:sequence><xs:element ref="exp:string-wrapper" minOccurs="1" maxOccurs="unbounded"/></xs:sequence></xs:complexType></xs:element>
+   <xs:element name="Commands"><xs:complexType><xs:choice minOccurs="1" maxOccurs="unbounded"><xs:element ref="s5:Bounded_curve-group"/><xs:element ref="s5:Bounded_pcurve"/><xs:element ref="s5:Bounded_surface_curve"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Parameterised_path-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Toolpath-group"/>
+ <xs:element name="Connector-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Parameterised_path-group"/>
+ <xs:element name="Connect_secplane" type="s1:Connect_secplane" nillable="true" substitutionGroup="s1:Connector-group"/>
+ <xs:complexType name="Connect_secplane"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_priority" type="xs:boolean"/>
+   <xs:element name="Its_type"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="approach"/><xs:enumeration value="lift"/><xs:enumeration value="connect"/><xs:enumeration value="non_contact"/><xs:enumeration value="contact"/><xs:enumeration value="trajectory_path"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_speed" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_speed"/><xs:element name="Positive_ratio_measure-wrapper" type="exp:positive"/><xs:element name="Speed_name-wrapper"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="rapid"/></xs:restriction></xs:simpleType></xs:element></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Up_dir" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Down_dir" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Connect_direct" type="s1:Connect_direct" nillable="true" substitutionGroup="s1:Connector-group"/>
+ <xs:complexType name="Connect_direct"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_priority" type="xs:boolean"/>
+   <xs:element name="Its_type"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="approach"/><xs:enumeration value="lift"/><xs:enumeration value="connect"/><xs:enumeration value="non_contact"/><xs:enumeration value="contact"/><xs:enumeration value="trajectory_path"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_speed" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_speed"/><xs:element name="Positive_ratio_measure-wrapper" type="exp:positive"/><xs:element name="Speed_name-wrapper"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="rapid"/></xs:restriction></xs:simpleType></xs:element></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Approach_lift_path-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="s1:Parameterised_path-group"/>
+ <xs:element name="Ap_lift_path_angle" type="s1:Ap_lift_path_angle" nillable="true" substitutionGroup="s1:Approach_lift_path-group"/>
+ <xs:complexType name="Ap_lift_path_angle"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_priority" type="xs:boolean"/>
+   <xs:element name="Its_type"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="approach"/><xs:enumeration value="lift"/><xs:enumeration value="connect"/><xs:enumeration value="non_contact"/><xs:enumeration value="contact"/><xs:enumeration value="trajectory_path"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_speed" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_speed"/><xs:element name="Positive_ratio_measure-wrapper" type="exp:positive"/><xs:element name="Speed_name-wrapper"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="rapid"/></xs:restriction></xs:simpleType></xs:element></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Fix_point"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Fix_point_dir" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Angle" type="xs:double"/>
+   <xs:element name="Benddist" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Ap_lift_path_tangent" type="s1:Ap_lift_path_tangent" nillable="true" substitutionGroup="s1:Approach_lift_path-group"/>
+ <xs:complexType name="Ap_lift_path_tangent"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Its_priority" type="xs:boolean"/>
+   <xs:element name="Its_type"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="approach"/><xs:enumeration value="lift"/><xs:enumeration value="connect"/><xs:enumeration value="non_contact"/><xs:enumeration value="contact"/><xs:enumeration value="trajectory_path"/></xs:restriction></xs:simpleType></xs:element>
+   <xs:element name="Its_speed" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Toolpath_speed"/><xs:element name="Positive_ratio_measure-wrapper" type="exp:positive"/><xs:element name="Speed_name-wrapper"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="rapid"/></xs:restriction></xs:simpleType></xs:element></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_technology" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Technology-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Its_machine_functions" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Machine_functions-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Fix_point"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Cartesian_point-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Fix_point_dir" minOccurs="0"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Direction"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Radius" type="xs:double"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Toleranced_length_measure" type="s1:Toleranced_length_measure" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Toleranced_length_measure"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Theoretical_size" type="exp:positive"/>
+   <xs:element name="Implicit_tolerance"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s1:Plus_minus_value"/><xs:element ref="s1:Limits_and_fits"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Plus_minus_value" type="s1:Plus_minus_value" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Plus_minus_value"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Upper_limit" type="exp:positive"/>
+   <xs:element name="Lower_limit" type="exp:positive"/>
+   <xs:element name="Significant_digits" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Limits_and_fits" type="s1:Limits_and_fits" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Limits_and_fits"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Deviation" type="xs:double"/>
+   <xs:element name="Grade" type="xs:double"/>
+   <xs:element name="Its_fitting_type" minOccurs="0"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="shaft"/><xs:enumeration value="hole"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+</xs:schema>

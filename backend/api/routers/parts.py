@@ -79,17 +79,23 @@ def get_workplan_detail(workplan_id: int, db: Session = Depends(get_db)):
     return data
 
 @router.get("/workplans/{workplan_id}/xml", response_class=Response, responses={200: {"content": {"application/xml": {}}}})
-def get_workplan_xml(workplan_id: int, db: Session = Depends(get_db)):
-    """특정 Workplan 의 공정계획 XML(<step_nc_plan>)을 조회합니다.
+def get_workplan_xml(
+    workplan_id: int,
+    fmt: Annotated[Literal["v2", "v1"], Query(alias="format", description="NC 로 만든 XML 의 형식. v2: 국제 표준 형식 (ISO 14649-10 · 11, ISO 10303-28). v1: V3.3.7 까지의 <step_nc_plan>")] = "v2",
+    standard_only: Annotated[bool, Query(description="mdb 확장을 뺀 순수 표준 부분만 받기 (표준 형식의 파일에서만)")] = False,
+    db: Session = Depends(get_db)
+):
+    """특정 Workplan 의 공정계획 XML 을 조회합니다.
 
-    응답 헤더 X-Plan-Source 가 STEPNC_XML 이면 올린 원본 그대로이고, NC 면 NC 에서 읽은 값으로 만든 XML 입니다
-    (맨 바깥 태그에 generated_from="NC" 가 붙습니다). XML 로 만들 수 없는 Workplan 이면 409 와 까닭을 돌려줍니다.
+    응답 헤더 X-Plan-Source 가 STEPNC_XML 이면 올린 원본 그대로이고(format 은 듣지 않습니다), NC 면 NC 에서 읽은 값으로 만든
+    XML 입니다 (mdb:extension 에 generated_from="NC" 가 붙습니다). XML 로 만들 수 없는 Workplan 이면 409 와 까닭을 돌려줍니다.
+    표준이 꼭 요구하는 값(공구의 게이지 길이 등)이 모자란 NC Workplan 도 409 이고, 이때 format=v1 은 받을 수 있습니다.
     """
     if not db.query(Workplan.workplan_id).filter(Workplan.workplan_id == workplan_id).first():
         raise HTTPException(status_code=404, detail="Workplan을 찾을 수 없습니다.")
     from parsers.stepnc_xml_parser import StepNcPlanError, export_file
     try:
-        found = export_file(db, workplan_id)
+        found = export_file(db, workplan_id, fmt, standard_only)
     except StepNcPlanError as e:
         raise HTTPException(status_code=409, detail=" ".join([e.summary, *e.problems]))
     return Response(found.content, media_type="application/xml; charset=utf-8",

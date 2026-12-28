@@ -31,6 +31,7 @@ import streamlit as st
 import tool_inserter
 from DB.models import JobToolAssignment, Tool
 from streamlit.testing.v1 import AppTest
+from plan_v2_support import EXTERNAL_PLAN
 from test_pipeline_two_files import NC_TEXT, TDMS_NAME, XML_LATE, build_rows, write_tdms
 from test_stepnc_xml_parser import (FOLDER, OPERATION, PLAN, PLANS, REVISED, SAMPLE, changed, make_shop, nc_hash, remove, synth_plan)
 
@@ -215,7 +216,7 @@ def test_a_file_that_cannot_be_a_plan(shop):
     line = broken.decode().split("빠르게")[0].count("\n") + 1
     assert f"{line}행" in screen.says("feed_rate", "markdown")
     assert not [b for b in screen.at.button if b.key == "btn_submit_plan"] and files(shop.raw) == {}
-    screen.upload("uploader_plan_only", "b.xml", XML_LATE.encode()).says("맨 바깥 태그가 <step_nc_plan>", "error")
+    screen.upload("uploader_plan_only", "b.xml", XML_LATE.encode()).says("맨 바깥 태그가 <WorkModel>", "error")
     screen.upload("uploader_plan_only", "c.xml", SAMPLE).silent("받을 수 없습니다")
 
 
@@ -329,6 +330,27 @@ def test_a_new_job_from_a_registered_plan_without_nc(shop):
     with shop.Session() as db:
         [pick] = db.query(JobToolAssignment)
         assert (pick.tool_number, pick.tool_id) == (6, 1)                                  # 공구 칸은 계획의 T번호로 나온다
+
+
+def test_plans_with_and_without_a_name_are_listed_together(shop):
+    """pandas 는 빈 셋업 이름을 NaN 으로 준다. 이름이 있는 계획과 없는 계획이 섞이면 목록을 그리다 멈췄다 (V3.3.7 까지)."""
+    with open(EXTERNAL_PLAN, "rb") as f:
+        shop.put(f"{PLANS}/bracket.xml", f.read())
+    shop.put(f"{PLANS}/작업 지시.xml", PLAN)
+    screen = job_screen()
+    choose(screen, shop.ids()[1])
+    options = screen.at.selectbox(key="dl_plan_id::Synth::Part").options
+    assert options == ["BRACKET 01 · first side · bracket.xml · Job 0건 (ID 1)", "O1234 · 작업 지시.xml · Job 0건 (ID 2)"]
+
+
+def test_a_job_without_a_folder_is_not_offered(shop):
+    """폴더를 모르는 Job 에는 파일을 넣을 자리가 없다. 폴더가 있는 Job 과 섞여도 고를 수 없어야 한다."""
+    shop.put(f"{PLANS}/작업 지시.xml", PLAN)
+    shop.put(f"{FOLDER}/NC/O1234.nc", NC_TEXT.encode())
+    with shop.engine.begin() as conn:
+        conn.execute(text("INSERT INTO job (work_id, workplan_id) SELECT 'old', MIN(workplan_id) FROM workplan"))
+    screen = Screen(_upload_page).pick("dl_project", "Synth").pick("dl_part", "Part")
+    assert [o for o in screen.at.selectbox(key="dl_job").options if o.startswith("Job ")] == [f"Job 1 · {FOLDER}"]
 
 
 def test_a_new_job_with_an_attached_plan(shop):
@@ -581,3 +603,17 @@ def test_a_job_that_follows_a_plan_keeps_the_tools_of_the_plan(shop):
 def test_core_inputs_with_a_plan(have, tdms, nc, plan, missing):
     given = [object() if there else None for there in (tdms, nc)]
     assert [label for label, _role in data_upload.missing_core_inputs(have, *given, has_plan=plan)] == missing
+
+
+def test_a_standard_plan_of_another_program(shop):
+    """확장이 없는 ISO 14649 표준 파일을 올리면 미리보기에 환산한 값이 보이고, 저장하면 계획이 하나 생긴다."""
+    with open(EXTERNAL_PLAN, "rb") as f:
+        data = f.read()
+    (shop.raw / "Outside" / "BRACKET").mkdir(parents=True)
+    screen = registration("bracket.xml", data, project="Outside", part="BRACKET")
+    assert {m.label: m.value for m in screen.at.metric} == {
+        "소재 크기 (mm) · 원점 corner": "100 × 80 × 30", "형상": "4개", "워킹스텝": "5개", "프로그램": "BRACKET 01"}
+    steps = screen.at.dataframe[1].value
+    assert len(steps) == 5
+    screen.click("btn_submit_plan")
+    assert len(shop.ids()) == 1 and shop.archive(shop.ids()[0])["stepnc_xml_content"] == data

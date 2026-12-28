@@ -10,7 +10,7 @@
   <a href="https://www.sqlalchemy.org/"><img src="https://img.shields.io/badge/SQLAlchemy-2.0%2B-red.svg" alt="ORM" /></a>
   <a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-1.61%2B-FF4B4B.svg" alt="Frontend" /></a>
   <a href="https://www.iso.org/"><img src="https://img.shields.io/badge/Standard-ISO%2014649%20(STEP--NC)-green.svg" alt="Standard" /></a>
-  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.7-brightgreen.svg" alt="Release" /></a>
+  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.8-brightgreen.svg" alt="Release" /></a>
 </p>
 
 공작기계지능화실험실(Machine Tool Intelligence Lab)의 **통합 제조 데이터베이스 및 가공 데이터 분석 시스템**입니다.  
@@ -28,6 +28,7 @@
 - **ISO 14649 기준 단위 공정(Workingstep) 분리**: 가공 형상 · 공정(황삭/정삭)과 전략 · 절삭조건(S·F) · 공구가 같은 이어진 절삭 패스를 한 행으로. 가공 형상은 실제 공구 지름으로 깎인 자리를 소재 격자(Z-map)로 따라가 판별(한 덩어리로 판 패스들 = 한 형상)하고, 형상 분류(slot · step · planar_face · closed/open_pocket · round_hole — 부품의 소재 크기로 둘레의 벽 · 열림을 보고 판단, 소재 크기가 없으면 기록하지 않음)·크기, 축방향/반경 절입(ap·ae), 제거 체적, 패스별 경로(NC 줄 · 위치)를 자동 추출 ([분리 규칙](#4-워킹스텝-분리-규칙-nc))
 - 동일 Workplan 조건에서 반복 수행되는 실험 가공 차수(`Job`)의 1:N 이력 관리
 - **ISO 14649 XML 입출력** ([규칙](#5-iso-14649-xml-공구--공정계획)):
+  - 형식: 국제 표준의 정의(EXPRESS)를 표준이 정한 XML 표현(ISO 10303-28)으로 적은 파일. 연구실 전용 값은 맨 끝의 `mdb:extension` 한 곳에만 있어, 그 부분을 지워도 표준에 맞는 파일
   - 공구: 공구 종류마다 있는 칸이 다른 XML(ISO 14649-111). CSV 에는 없는 인서트 · 홀더 · 추천 절삭조건까지 기록. 종류별 빈 템플릿 31종 제공
   - 공정계획: 사람이나 CAPP 이 만든 STEP-NC XML(ISO 14649-10 · 11)을 가공 전에 등록. 셋업, 가공 여유, 계획한 공구, 툴패스 좌표를 NC 없이 기록
   - NC 로 만든 기존 Workplan 도 같은 XML 로 내보내기. 넣기 전과 내보낼 때 모두 규격(XSD)으로 검사하고, 틀린 곳은 줄 번호와 까닭을 한국어로 안내
@@ -74,7 +75,7 @@
 - 외부 시스템, 연계 분석 장비 및 AI/LLM 파이프라인 연동을 위한 FastAPI 기반 RESTful 서비스
 - **전체 데이터 익스포트 (`GET /api/v1/export/all`)**: 가공 · 계측 · 파일 기록 테이블 16개를 단일 JSON으로 추출 (파일 원문과 비밀번호는 제외)
 - **계층형 프로필 조회 (`GET /api/v1/jobs/{job_id}/full`)**: 공정 계획, 공구 매핑, 로그, 조도, 품질 데이터를 계층 구조의 단일 컨텍스트로 제공
-- **ISO 14649 XML 내려받기**: 공정계획(`/workplans/{workplan_id}/xml`), 공구 하나(`/tools/{tool_id}/xml`), 공구 마스터 전체(`/tools/export/xml`), 빈 템플릿(`/tools/templates/{iso14649_class}`) — [전체 목록](#5-iso-14649-xml-공구--공정계획)
+- **ISO 14649 XML 내려받기**: 공정계획(`/workplans/{workplan_id}/xml`), 공구 하나(`/tools/{tool_id}/xml`), 공구 마스터 전체(`/tools/export/xml`), 빈 템플릿(`/tools/templates/{iso14649_class}`). `?format=v1` 로 V3.3.7 까지의 형식도 받을 수 있음 — [전체 목록](#5-iso-14649-xml-공구--공정계획)
 - **OpenAPI / Swagger UI (`http://localhost:8000/docs`)**: 인터랙티브 API 문서 및 스키마 명세 지원
 
 ---
@@ -208,6 +209,9 @@ ManufacturingDB/
 │   ├── tdms_alignment.py             #   NC 블록 대조 가공 구간 판별, 실행 사이클(가공 시작·종료), UTC→KST 시간축 정렬
 │   ├── tool_inserter.py              #   ISO 14649 공구 마스터 검증 및 일괄 적재 (스냅샷 기반 재연결, spec_xml 백필)
 │   ├── tool_xml.py                   #   ISO 14649 공구 XML 읽기 · 쓰기 · XSD 검증 · 빈 템플릿 (인서트 · 홀더 · 추천 절삭조건 포함)
+│   ├── tool_xml_v2.py                #   공구 XML 의 표준 형식 (ISO 14649-111 → ISO 10303-28), 표준 충족 판정
+│   ├── iso14649_schema.py            #   표준 사전(EXPRESS) 읽기 · 사전에서 XSD 만들기
+│   ├── stepnc_binding.py             #   표준 형식 공통: 검사(구조 · 참조 · WHERE 규칙) · 쓰기 · mdb 확장 떼기
 │   ├── xml_safe.py                   #   외부 엔티티 차단 XML 파서 · 정규형 SHA-256 공용 헬퍼
 │   ├── pipeline_control.py           #   파이프라인 상태 제어 인터페이스
 │   ├── pipeline_config.json          #   파서 활성화 및 일시정지 상태 설정 파일
@@ -258,6 +262,8 @@ ManufacturingDB/
 │       ├── test_api_serializers.py   #   REST API 직렬화(deferred XML/바이너리 이름 기반 제외) 테스트
 │       ├── test_iso14649_tool_schema.py # ISO 14649-111 공구 XSD 1.0 · 클래스별 템플릿 · 샘플 검증
 │       ├── test_iso14649_plan_schema.py # ISO 14649-10/11 밀링 공정계획 XSD 1.0 · 샘플 검증
+│       ├── test_iso14649_conformance.py · test_iso14649_tool_v2.py · test_stepnc_plan_v2.py # 표준 형식: 적합성 · 틀린 파일 검출 · 왕복 · 단위
+│       ├── verify_iso14649_conformance.py # 표준 적합성 검증 L1 ~ L4 (파일을 주면 그 파일만 검사)
 │       ├── test_tool_master_xml.py · test_tool_master_screen.py # 공구 마스터 XML 왕복 · 정본 · 인서트/홀더 승계 · 화면
 │       ├── test_stepnc_xml_parser.py #   공정계획 적재 · 신원 · Job 연결 · 파일 도착 순서 24가지
 │       ├── test_stepnc_recovery.py   #   공정계획의 자동 복원 · 복구 ZIP · 무결성 검사
@@ -311,10 +317,14 @@ ManufacturingDB/
 └── docs/                             # 기술 문서 및 표준 데이터
     ├── gemini.md                     # 시스템 아키텍처 상세 기술 명세
     ├── iso14649_milling_xml_guideline.md # ISO 14649 밀링 XML 구현 가이드라인 (설계 근거와 단계별 시험 결과)
+    ├── iso14649_conformance_report.md    # 표준 적합성 검증 보고서 (통과 항목 · 가정 · 확인하지 못한 것)
+    ├── iso14649_conformance_stage1_design.md # 표준 형식의 설계: DB 와 표준 속성의 대응표
     ├── schemas/                      # ISO 14649 XML 규격(XSD 1.0) — 프로그램이 실행 중에 읽으므로 함께 배포
-    │   ├── iso14649_tool_v1.xsd · iso14649_milling_plan_v1.xsd
-    │   ├── templates/                #   공구 종류별 빈 XML 템플릿 31종
-    │   └── examples/                 #   공구 카탈로그 · 공정계획(O0911) 예제
+    │   ├── iso14649_express_dictionary.json # 표준 사전 (엔티티 · 속성 · 규칙). XSD 와 검사의 근거
+    │   ├── v2/                       #   표준 형식의 XSD (사전에서 만든 것 15개 + mdb_extension.xsd)
+    │   ├── iso14649_tool_v1.xsd · iso14649_milling_plan_v1.xsd # DB 저장 형식 겸 V3.3.7 까지의 파일 형식
+    │   ├── templates/ · templates_v1/ #   공구 종류별 빈 XML 템플릿 31종 (표준 형식 · 기존 형식)
+    │   └── examples/                 #   공구 카탈로그 · 공정계획(O0911) 예제 (이름에 standard 가 있는 것이 표준 형식)
     ├── tool_iso14649.csv             # 공구 마스터 초기 표준 데이터
     ├── tool_iso14649_schema.sql      # Tool 테이블 DDL 스키마
     └── tool_iso14649_sources.md      # 공구 제원 출처 및 실물 대조 문서
@@ -576,29 +586,43 @@ Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니�
 - O0912(EDGECAM): T29(Ø125) `planar_face` 121 × 101 × 2 + T6 `slot` 두 개(줄마다 Z-3·Z-4 두 층, 깎인 면에서 ap 1 mm) → 3 스텝
 
 ### 5. ISO 14649 XML (공구 · 공정계획)
-규격은 `docs/schemas/` 의 XSD 두 개이고, 예제와 종류별 빈 템플릿이 함께 있습니다 (`backend/tool_xml.py`, `backend/parsers/stepnc_xml_parser.py`). 설계 근거와 시험 결과는 [구현 가이드라인](docs/iso14649_milling_xml_guideline.md)에 있습니다.
+규격과 예제, 종류별 빈 템플릿은 `docs/schemas/` 에 있습니다. 표준에 맞는지 검사한 결과와 한계는 [표준 적합성 보고서](docs/iso14649_conformance_report.md), 설계 근거는 [구현 가이드라인](docs/iso14649_milling_xml_guideline.md)에 있습니다.
 
-**수집 폴더의 XML 은 맨 바깥 태그로 구별합니다.**
+**형식은 두 가지이고, 읽을 때는 둘 다 받습니다.**
+
+| 형식 | 맨 바깥 태그 | 내려받기 |
+|---|---|---|
+| **ISO 14649 표준** (V3.3.8 부터) | `<iso_10303_28>` | 기본. `표준만` 을 고르면 연구실 전용 값(`mdb:extension`)을 뺀 파일 |
+| 기존 형식 (V3.3.7 까지) | `<step_nc_plan>` · `<tool_catalog>` | 화면에서 `기존 형식`, API 에서 `?format=v1` |
+
+- **다른 프로그램이 만든 표준 XML 도 그대로 등록합니다.** 단위(m/s · 1/s)는 mm/min · RPM 으로 바꿔 읽고, 원본은 바이트까지 그대로 보관합니다.
+- **모르는 값은 지어내지 않습니다.** 표준이 요구하는 공구 값(게이지 길이 · 날장 · 선단각 등)이 비어 있으면 그 공구는 `mdb:extension` 에만 적고, 그 공구를 쓰는 NC 의 공정계획은 표준 형식으로 내보내지 않고 모자란 값을 알립니다. `공구 마스터` 화면의 `ISO 14649-111 표준 충족` 에서 공구마다 모자란 값을 볼 수 있습니다. 기존 형식으로는 값이 비어도 내려받을 수 있습니다.
+- **가정한 값**: 엔드밀 · 볼 · 불노즈의 진입각은 90도로, NC 에서 만든 형상의 치수 공차는 0 으로 적고 그 사실을 `mdb:extension` 에 남깁니다. 부품에 일반 공차(`part.global_tolerance`)가 있으면 그 값을 씁니다.
+- 파일이 표준에 맞는지 직접 검사하려면 `python backend/tests/verify_iso14649_conformance.py 파일.xml` 을 돌립니다.
+
+**수집 폴더의 XML 은 맨 바깥 태그와 내용으로 구별합니다.**
 
 | 맨 바깥 태그 | 무엇인가 | 두는 곳 | 처리 |
 |---|---|---|---|
 | `<WorkModel>` | 장비가 남긴 가공 기록 | Job 폴더의 `XML/` | 예전과 같음 |
-| `<step_nc_plan>` | 공정계획 | 부품 폴더의 `STEPNC_Plans/` | 계획만 등록 (Job 은 만들지 않음) |
-| `<step_nc_plan>` | 공정계획 사본 | Job 폴더의 `XML/` | 그 Job 을 계획에 연결 |
-| `<tool_catalog>` | 공구 마스터 전체 | 수집 폴더 맨 위의 `공구 마스터.xml` | 공구 마스터 교체 |
+| `<iso_10303_28>`(작업 계획이 있음) · `<step_nc_plan>` | 공정계획 | 부품 폴더의 `STEPNC_Plans/` | 계획만 등록 (Job 은 만들지 않음) |
+| 위와 같음 | 공정계획 사본 | Job 폴더의 `XML/` | 그 Job 을 계획에 연결 |
+| `<iso_10303_28>`(공구만 있음) · `<tool_catalog>` | 공구 마스터 전체 | 수집 폴더 맨 위의 `공구 마스터.xml` | 공구 마스터 교체 |
 
 **공정계획의 규칙**
 - **계획은 NC 가 바꾸지 않습니다.** 공정계획으로 등록한 Workplan(`plan_source='STEPNC_XML'`)의 워킹스텝은 XML 의 값 그대로이고, 그 Job 의 NC 는 첨부로만 남습니다. 같은 프로그램 이름의 NC Workplan 이 있으면 나란히 둡니다.
 - **내용이 같으면 같은 계획입니다.** 들여쓰기만 다른 파일을 다시 넣어도 하나로 남고, 값이 하나라도 다르면 다른 계획입니다. 같은 이름의 파일을 고쳐 넣으면 아직 Job 이 없는 계획은 그 자리에서 바뀌고, Job 이 있는 계획은 그대로 둔 채 새 계획이 더해집니다.
 - **Job 이 따르는 계획은 Job 폴더 `XML/` 의 계획 파일이 정합니다.** 화면에서 계획을 고르는 것도 이 파일을 놓는 일입니다. 그래서 보관소에서 폴더를 되돌려 다시 수집해도 같은 계획에 연결됩니다. 계획 파일은 Job 폴더에 하나만 둡니다. 다른 계획으로 바꾸려면 새 파일을 넣고 옛 파일을 지웁니다 (순서는 상관없습니다).
 - 등록한 계획은 저절로 지워지지 않습니다. `STEPNC_Plans/` 의 파일만 지우면 수집기가 되돌리므로, 없애려면 먼저 `DB 테이블` 에서 Workplan 을 지웁니다 (그 계획에 연결된 Job 도 함께 지워지니 주의).
-- 한 파일에 `<work_plan>` 은 하나입니다. NC 에서 만들어 내보낸 XML(`generated_from="NC"`)은 계획으로 받지 않습니다.
+- NC 에서 만들어 내보낸 XML 은 계획으로 받지 않습니다. `mdb:extension` 을 지운 파일도 머리글(`originating_system`)로 알아봅니다.
+- 기존 형식은 한 파일에 `<work_plan>` 이 하나입니다. 표준 형식은 차례로 하는 작업 계획만 받고, 갈래 · 반복 · 동시 작업이 있으면 순서를 정할 수 없어 까닭을 알리고 받지 않습니다.
 
 **공구 마스터의 규칙**
 - XML 이 정본입니다. 바꿀 때마다 보관소에 `공구 마스터.xml` 과 `공구 마스터.csv` 를 함께 남기고, 되돌릴 때는 XML 을 씁니다.
 - 공구 종류에 없는 칸에 값이 있으면(예: 드릴의 코너 R) CSV 로 올려도 받지 않습니다.
 - 글자 칸에 `None` · `[]` 가 그대로 적힌 파일과 공구 번호 `T00` 은 받지 않습니다.
 - 수집 폴더에서는 **맨 위에 놓은 파일만** 반영합니다.
+- 공구 하나만 든 표준 XML(채운 템플릿, 공구 하나 내려받기)로는 공구 마스터 전체를 바꿀 수 없습니다. `공구 추가` 에 올리세요.
 
 **REST API** (주소 앞에 `/api/v1`)
 
@@ -607,15 +631,36 @@ Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니�
 | `GET /workplans/{workplan_id}/xml` | 공정계획 XML. 등록한 계획은 올린 파일 그대로, NC Workplan 은 NC 에서 만든 것. 어느 쪽인지는 `X-Plan-Source` 헤더 |
 | `GET /workplans?plan_source=STEPNC_XML&process_type=milling` | 출처와 가공 종류로 거르기 |
 | `GET /tools/export/xml` · `GET /tools/{tool_id}/xml` | 공구 마스터 전체 · 공구 하나의 XML |
+| `?format=v2` · `?format=v1` · `?standard_only=true` | 위 주소와 템플릿의 형식. 표준 형식(기본) · 기존 형식 · 표준 형식에서 `mdb:extension` 을 뺀 것(템플릿 제외) |
 | `GET /tools/templates/{iso14649_class}` | 종류별 빈 템플릿 (`endmill`, `twist_drill`, `cutting_component` …) |
 | `GET /tools?domain=MILLING` | 가공 종류로 거르기 (`MILLING` / `TURNING` / `COMMON` / `UNKNOWN`) |
 | `?include_xml=true` | `/tools` · `/export/all` · `/export/table/{table_name}` 의 응답에 XML 원문을 함께 싣기 (기본은 뺌) |
 
-XML 로 적을 수 없는 공구나 워킹스텝이 없는 Workplan 은 `409` 와 까닭을 돌려줍니다.
+XML 로 적을 수 없는 공구나 워킹스텝이 없는 Workplan, 표준이 요구하는 값이 모자란 NC Workplan 은 `409` 와 까닭(모자란 값의 목록)을 돌려줍니다.
 
 ---
 
 ## 릴리즈 노트 (Release Notes)
+
+### [V3.3.8] - 2026-12-28
+**공구와 공정계획 XML 을 국제 표준(ISO 14649-10 · 11 · 111, XML 표현은 ISO 10303-28)에 맞는 형식으로 바꿨습니다.** V3.3.7 까지의 형식은 표준의 용어를 빌린 연구실 전용 형식이라 다른 프로그램이 읽을 수 없었습니다. DB 구조와 쌓인 자료는 바뀌지 않습니다. 쓰는 법은 [ISO 14649 XML](#5-iso-14649-xml-공구--공정계획), 검증 결과와 한계는 [표준 적합성 보고서](docs/iso14649_conformance_report.md)에 있습니다.
+
+- **표준 형식 내보내기** (`backend/stepnc_binding.py`, `backend/tool_xml_v2.py`, `backend/parsers/stepnc_plan_v2_export.py`):
+  - 공구 · 형상 · 작업을 한 번만 적고 번호로 가리킵니다. 공구를 워킹스텝마다 되풀이해 적지 않습니다
+  - 표준에 자리가 없는 값은 맨 끝의 `mdb:extension` 에만 있습니다. 지우거나 `표준만` 으로 받으면 순수한 표준 파일입니다
+  - 표준이 요구하는 값을 모르면 지어내지 않고 무엇이 모자란지 알립니다
+- **다른 프로그램의 표준 XML 등록** (`backend/parsers/stepnc_plan_v2.py`): `STEPNC_Plans/` 나 `데이터 삽입` 에서 그대로 등록합니다. 단위를 바꿔 읽고, 절삭 속도 · 날당 이송으로 적힌 값은 공구 제원으로 환산하며, 바꾼 내용을 알립니다
+- **공구 마스터 화면**: 장착 공구 가운데 몇 개가 표준을 채우는지와 공구마다 모자란 값, 나사 피치 · 챔퍼 산 수처럼 DB 에 열이 없는 표준 값의 입력란
+- **내려받기**: `공구 마스터` · `계층형 마스터 데이터` 에서 형식 고르기, REST API 의 `format` · `standard_only`
+- **표준 적합성 검증** (`backend/tests/verify_iso14649_conformance.py`): 앱의 검사 코드와 따로 만든 검사기로 구조 · 참조 · 규칙 · XSD 를 보고, 외부 파일의 등록까지 확인합니다
+- **고친 것**: 셋업 이름이 있는 공정계획과 없는 공정계획이 한 부품에 섞이면 `데이터 삽입` 에서 등록된 계획의 목록이 오류로 멈추던 것 (V3.3.7 까지). 폴더를 모르는 Job 이 섞였을 때 Job 목록에 `nan` 이 나오고 ZIP 내려받기가 멈추던 것도 까닭이 같아 함께 고쳤습니다
+- **테스트**: 시험용 설치본의 전체 흐름(`verify_e2e_stepnc_xml.py`)에 표준 형식의 등록 · 교체 · 복원과, 게이지 길이를 넣기 전후의 내려받기를 더했습니다
+
+**이전 판과 동작이 달라지는 점**
+
+1. 내려받기와 REST API 의 XML 이 표준 형식으로 나옵니다. V3.3.7 까지의 형식을 읽는 프로그램은 주소에 `?format=v1` 을 붙이세요.
+2. 공구 마스터에 게이지 길이가 없는 공구를 쓴 NC 는 표준 형식의 공정계획을 만들 수 없습니다. `기존 형식` 으로는 전처럼 받습니다. `데이터 다운로드` 의 ZIP 에는 이런 계획을 기존 형식으로 넣고 알립니다.
+3. 보관소의 `공구 마스터.xml` 은 다음에 공구 마스터를 바꿀 때 표준 형식으로 적힙니다. V3.3.7 은 이 파일을 읽지 못하므로, 되돌릴 때는 옆의 `공구 마스터.csv` 를 쓰세요.
 
 ### [V3.3.7] - 2026-12-28
 V3.3.6 을 다시 점검해 찾은 **결함 7가지와 문서의 틀린 설명**을 고쳤습니다. DB 구조는 V3.3.6 과 같습니다.

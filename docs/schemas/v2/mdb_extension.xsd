@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  ISO 14649 표준 XML 에 덧붙이는 우리 확장 블록 (mdb:extension, 2.0)
+
+  표준에 자리가 없는 값만 여기에 적는다. 파일의 맨 바깥 태그(iso_10303_28) 안에 마지막 자식으로 한 번만 온다.
+  표준 쪽을 가리킬 때는 ref 에 그 엔티티의 id 를 적는다. 표준 쪽에서 이 블록을 가리키는 일은 없으므로, 이 블록을
+  통째로 지워도 남는 것은 그대로 표준에 맞는 파일이다. ref 의 대상이 실제로 있는지는 backend/stepnc_binding.py 가 본다.
+
+  이 파일은 손으로 고친다. 같은 폴더의 다른 XSD 는 표준 사전에서 만들어 낸 것이다.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:mdb="urn:x-manufacturingdb:iso14649-extension:2"
+           targetNamespace="urn:x-manufacturingdb:iso14649-extension:2" elementFormDefault="qualified" version="2.0">
+
+  <xs:simpleType name="Text"><xs:restriction base="xs:string"><xs:pattern value="\s*\S[\s\S]*"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="Ref"><xs:restriction base="xs:NCName"/></xs:simpleType>
+  <xs:simpleType name="Real"><xs:restriction base="xs:double"/></xs:simpleType>
+  <xs:simpleType name="Count"><xs:restriction base="xs:int"><xs:minInclusive value="0"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="Line"><xs:restriction base="xs:int"><xs:minInclusive value="1"/></xs:restriction></xs:simpleType>
+  <xs:simpleType name="Coordinate"><!-- 모르는 축은 '-' -->
+    <xs:union memberTypes="xs:double"><xs:simpleType><xs:restriction base="xs:token"><xs:enumeration value="-"/></xs:restriction></xs:simpleType></xs:union>
+  </xs:simpleType>
+  <xs:simpleType name="Point"><!-- x y z -->
+    <xs:restriction><xs:simpleType><xs:list itemType="mdb:Coordinate"/></xs:simpleType><xs:length value="3"/></xs:restriction>
+  </xs:simpleType>
+
+  <xs:element name="extension">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="plan" type="mdb:PlanType" minOccurs="0"/>
+        <xs:element name="workpiece" type="mdb:WorkpieceType" minOccurs="0"/>
+        <xs:element name="setup" type="mdb:SetupType" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="tool" type="mdb:ToolType" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="feature" type="mdb:FeatureType" minOccurs="0" maxOccurs="unbounded"/>
+        <xs:element name="workingstep" type="mdb:WorkingstepType" minOccurs="0" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="schema_version" use="required" fixed="2.0"/>
+      <xs:attribute name="kind" use="required">
+        <xs:simpleType><xs:restriction base="xs:string">
+          <xs:enumeration value="tool_catalog"/><xs:enumeration value="tool"/><xs:enumeration value="milling_plan"/>
+        </xs:restriction></xs:simpleType>
+      </xs:attribute>
+      <!-- 이 시스템이 NC 를 읽어 만든 계획이면 "NC". 이런 파일은 공정계획으로 다시 넣지 않는다 -->
+      <xs:attribute name="generated_from"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="NC"/></xs:restriction></xs:simpleType></xs:attribute>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- 공정계획: 과제 · 부품 · 셋업처럼 표준에 이름 붙은 자리가 없는 것 -->
+  <xs:complexType name="PlanType">
+    <xs:attribute name="program_code" type="mdb:Text"/>
+    <xs:attribute name="plan_name" type="mdb:Text"/>
+    <xs:attribute name="version" type="mdb:Text"/>
+    <xs:attribute name="setup_number" type="mdb:Count"/>
+  </xs:complexType>
+  <xs:complexType name="WorkpieceType">
+    <xs:attribute name="ref" type="mdb:Ref"/>
+    <xs:attribute name="project_code" type="mdb:Text"/>
+    <xs:attribute name="part_name" type="mdb:Text"/>
+    <!-- 표준의 치수에는 공차가 꼭 있어야 한다. 어디서 온 공차인지 적는다 -->
+    <xs:attribute name="tolerance_basis" type="mdb:Text"/>
+  </xs:complexType>
+  <xs:complexType name="SetupType">
+    <xs:attribute name="ref" type="mdb:Ref"/>
+    <xs:attribute name="name" type="mdb:Text"/>
+    <xs:attribute name="work_offset" type="mdb:Text"/>
+    <xs:attribute name="approach_dir" type="mdb:Text"/>
+    <xs:attribute name="setup_number" type="mdb:Count"/>
+    <xs:attribute name="clamp_note" type="mdb:Text"/>
+    <xs:attribute name="security_plane_basis" type="mdb:Text"/>
+  </xs:complexType>
+
+  <!-- 공구: ref 가 있으면 표준 쪽 공구에 덧붙이는 값, 없으면 표준을 채우지 못한 공구의 모든 값 -->
+  <xs:complexType name="ToolType">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="tool_code" type="mdb:Text"/>
+      <xs:element name="manufacturer" type="mdb:Text"/>
+      <xs:element name="model_code" type="mdb:Text"/>
+      <xs:element name="hand_of_cut" type="mdb:Text"/>
+      <xs:element name="cutter_diameter" type="xs:decimal"/>
+      <xs:element name="shank_diameter" type="xs:decimal"/>
+      <xs:element name="cutting_edge_length" type="xs:decimal"/>
+      <xs:element name="overall_length" type="xs:decimal"/>
+      <xs:element name="usable_length" type="xs:decimal"/>
+      <xs:element name="corner_radius" type="xs:decimal"/>
+      <xs:element name="point_angle" type="xs:decimal"/>
+      <xs:element name="approach_angle" type="xs:decimal"/>
+      <xs:element name="helix_angle" type="xs:decimal"/>
+      <xs:element name="number_of_teeth" type="mdb:Count"/>
+      <xs:element name="tool_material" type="mdb:Text"/>
+      <xs:element name="coating_type" type="mdb:Text"/>
+      <xs:element name="coolant_through" type="mdb:Text"/>
+      <xs:element name="stock_count" type="mdb:Count"/>
+      <xs:element name="gauge_length" type="xs:decimal"/>
+      <xs:element name="memo" type="mdb:Text"/>
+      <!-- 인서트 · 홀더 · 추천 절삭조건 · 표준 전용 값. 안쪽은 v1 공구 규격(iso14649_tool_v1.xsd)으로 검사한다 -->
+      <xs:element name="cutting_components" type="mdb:Block"/>
+      <xs:element name="assembly" type="mdb:Block"/>
+      <xs:element name="recommended_cutting_data" type="mdb:Block"/>
+      <xs:element name="standard_attributes" type="mdb:Block"/>
+      <!-- 알림: 어떤 필수 속성이 없어 표준 쪽에 적지 못했는지, 어떤 값이 가정인지. 읽을 때는 쓰지 않는다 -->
+      <xs:element name="missing"><xs:complexType><xs:simpleContent><xs:extension base="mdb:Text"><xs:attribute name="attribute" type="xs:NCName" use="required"/></xs:extension></xs:simpleContent></xs:complexType></xs:element>
+      <xs:element name="assumed"><xs:complexType><xs:simpleContent><xs:extension base="mdb:Text"><xs:attribute name="attribute" type="xs:NCName" use="required"/></xs:extension></xs:simpleContent></xs:complexType></xs:element>
+    </xs:choice>
+    <xs:attribute name="ref" type="mdb:Ref"/>
+    <xs:attribute name="tool_class" type="mdb:Text" use="required"/>
+    <xs:attribute name="domain">
+      <xs:simpleType><xs:restriction base="xs:string">
+        <xs:enumeration value="MILLING"/><xs:enumeration value="TURNING"/><xs:enumeration value="COMMON"/><xs:enumeration value="UNKNOWN"/>
+      </xs:restriction></xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+  <xs:complexType name="Block">
+    <xs:sequence><xs:any namespace="##targetNamespace" processContents="skip" maxOccurs="unbounded"/></xs:sequence>
+    <xs:anyAttribute processContents="skip"/>
+  </xs:complexType>
+
+  <!-- 가공 형상: NC 에서 읽은 크기 가운데 표준의 형상 엔티티로 적을 수 없는 것 -->
+  <xs:complexType name="FeatureType">
+    <xs:all>
+      <xs:element name="width" type="mdb:Real" minOccurs="0"/>
+      <xs:element name="length" type="mdb:Real" minOccurs="0"/>
+      <xs:element name="depth" type="mdb:Real" minOccurs="0"/>
+      <xs:element name="diameter" type="mdb:Real" minOccurs="0"/>
+      <xs:element name="floor_z" type="mdb:Real" minOccurs="0"/>
+      <xs:element name="area" type="mdb:Real" minOccurs="0"/>
+      <xs:element name="axis_deg" type="mdb:Real" minOccurs="0"/>
+      <xs:element name="x_range" type="mdb:RangeType" minOccurs="0"/>
+      <xs:element name="y_range" type="mdb:RangeType" minOccurs="0"/>
+      <xs:element name="walls" minOccurs="0">
+        <xs:complexType>
+          <xs:attribute name="left" type="mdb:Text"/><xs:attribute name="right" type="mdb:Text"/>
+          <xs:attribute name="start" type="mdb:Text"/><xs:attribute name="end" type="mdb:Text"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="ends" type="mdb:Text" minOccurs="0"/>
+      <xs:element name="hole_count" type="mdb:Count" minOccurs="0"/>
+      <xs:element name="positions" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="position" minOccurs="0" maxOccurs="unbounded">
+            <xs:complexType><xs:attribute name="x" type="mdb:Real" use="required"/><xs:attribute name="y" type="mdb:Real" use="required"/></xs:complexType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="bottom" type="mdb:Text" minOccurs="0"/>
+      <xs:element name="basis" type="mdb:Text" minOccurs="0"/>
+      <xs:element name="note" type="mdb:Text" minOccurs="0"/>
+    </xs:all>
+    <xs:attribute name="ref" type="mdb:Ref" use="required"/>
+    <xs:attribute name="feature_type" type="mdb:Text"/>
+    <xs:attribute name="feature_no" type="mdb:Count"/>
+  </xs:complexType>
+  <xs:complexType name="RangeType">
+    <xs:attribute name="min" type="mdb:Real" use="required"/>
+    <xs:attribute name="max" type="mdb:Real" use="required"/>
+  </xs:complexType>
+
+  <!-- 워킹스텝: NC 의 어디인지와 패스별 요약. ref 가 없으면 부르기만 하고 깎지 않은 공구다 -->
+  <xs:complexType name="WorkingstepType">
+    <xs:sequence>
+      <xs:element name="note" type="mdb:Text" minOccurs="0"/>
+      <xs:element name="allowance_basis" type="mdb:Text" minOccurs="0"/>
+      <xs:element name="pass" minOccurs="0" maxOccurs="unbounded">
+        <xs:complexType>
+          <xs:attribute name="line_start" type="mdb:Line"/><xs:attribute name="line_end" type="mdb:Line"/>
+          <xs:attribute name="start" type="mdb:Point"/><xs:attribute name="end" type="mdb:Point"/>
+          <xs:attribute name="z" type="mdb:Real"/><xs:attribute name="stage" type="mdb:Text"/>
+          <xs:attribute name="ap" type="mdb:Real"/><xs:attribute name="ae" type="mdb:Real"/>
+          <xs:attribute name="length" type="mdb:Real"/><xs:attribute name="volume" type="mdb:Real"/>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+    <xs:attribute name="ref" type="mdb:Ref"/>
+    <!-- 여기부터 다섯은 ref 가 없을 때만 적는다. 표준 쪽에 자리가 있는 값이기 때문이다 -->
+    <xs:attribute name="order" type="mdb:Line"/>
+    <xs:attribute name="tool_code" type="mdb:Text"/>
+    <xs:attribute name="operation_type" type="mdb:Text"/>
+    <xs:attribute name="spindle_speed" type="mdb:Real"/>
+    <xs:attribute name="feed_rate" type="mdb:Real"/>
+    <!-- 표준의 전략에 없는 것(helical · circular)과, 그 공정에 자리가 없는 반경 절입 -->
+    <xs:attribute name="strategy" type="mdb:Text"/>
+    <xs:attribute name="radial_cutting_depth" type="mdb:Real"/>
+    <xs:attribute name="line_start" type="mdb:Line"/>
+    <xs:attribute name="line_end" type="mdb:Line"/>
+    <xs:attribute name="pass_count" type="mdb:Count"/>
+    <xs:attribute name="start" type="mdb:Point"/>
+    <xs:attribute name="end" type="mdb:Point"/>
+    <xs:attribute name="cutting_distance" type="mdb:Real"/>
+    <xs:attribute name="removed_volume" type="mdb:Real"/>
+  </xs:complexType>
+</xs:schema>

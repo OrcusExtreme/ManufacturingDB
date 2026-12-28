@@ -1,4 +1,7 @@
-"""공구 카탈로그 XML 규격 (docs/schemas/iso14649_tool_v1.xsd · templates · examples) 검증.
+"""공구 XML 의 v1 규격 (docs/schemas/iso14649_tool_v1.xsd · templates_v1 · examples) 검증.
+
+v1 은 DB 에 저장하는 형식(tool.spec_xml)이고, v3.3.7 까지 파일로 주고받던 형식이다. 지금 주고받는 표준 형식(v2)은
+test_iso14649_tool_v2.py 가 본다.
 
 docs/iso14649_milling_xml_guideline.md P1 의 완료 기준을 시험으로 고정한다:
   - ALLOWED_CLASSES 29개 전부에 태그가 있고, 클래스별 허용/금지 표(P1.4)가 XSD 와 칸 하나까지 같다
@@ -33,7 +36,7 @@ from xml_safe import safe_xml_parser
 PROJECT = os.path.dirname(backend_dir)
 SCHEMAS = os.path.join(PROJECT, "docs", "schemas")
 TOOL_XSD = os.path.join(SCHEMAS, "iso14649_tool_v1.xsd")
-TEMPLATES = os.path.join(SCHEMAS, "templates")
+TEMPLATES = os.path.join(SCHEMAS, "templates_v1")
 CATALOG_SAMPLE = os.path.join(SCHEMAS, "examples", "tool_catalog_milling_sample.xml")
 TOOL_CSV = os.path.join(PROJECT, "docs", "tool_iso14649.csv")
 XS = "{http://www.w3.org/2001/XMLSchema}"
@@ -115,7 +118,7 @@ def tool_tag(row):
 
 def round_trip(rows):
     """행 목록 -> <tool_catalog> 파일 -> 행 목록 (CSV 21개 열만)."""
-    data = export_tool_catalog_xml(rows)
+    data = export_tool_catalog_xml(rows, "v1")
     assert not _errors(etree.fromstring(data, safe_xml_parser()))
     return [{column: row[column] for column in TOOL_COLUMNS} for row in parse_tool_catalog_xml(data)]
 
@@ -128,13 +131,18 @@ def _schema_files():
                   for folder, _, names in os.walk(SCHEMAS) for name in names if name.endswith((".xsd", ".xml")))
 
 
+GENERATED = [name for name in _schema_files() if name.startswith("v2/") and name != "v2/mdb_extension.xsd"]
+
+
 def test_the_planned_files_exist():
-    """P1.2 의 신규 파일 목록. 빈 템플릿은 공구 분류 29종과 분류가 없는 재고 2종에 하나씩 있다."""
-    assert _schema_files() == sorted(
-        ["iso14649_tool_v1.xsd", "iso14649_milling_plan_v1.xsd",
-         "examples/tool_catalog_milling_sample.xml", "examples/milling_plan_O0911_sample.xml"]
-        + [f"templates/{name}.xml" for name in (
+    """빈 템플릿은 공구 분류 29종과 분류가 없는 재고 2종에 하나씩, 두 형식으로 있다. v2/ 의 XSD 는 표준 사전에서 만든다."""
+    assert [name for name in _schema_files() if name not in GENERATED] == sorted(
+        ["iso14649_tool_v1.xsd", "iso14649_milling_plan_v1.xsd", "v2/mdb_extension.xsd",
+         "examples/tool_catalog_milling_sample.xml", "examples/milling_plan_O0911_sample.xml",
+         "examples/tool_catalog_standard_sample.xml", "examples/milling_plan_O0911_standard_sample.xml"]
+        + [f"{folder}/{name}.xml" for folder in ("templates", "templates_v1") for name in (
             *(cls.lower() for cls in ALLOWED_CLASSES), "cutting_component", "unknown_tool")])
+    assert len(GENERATED) == 15
 
 
 @pytest.mark.parametrize("name", _schema_files())
@@ -144,6 +152,8 @@ def test_files_follow_the_writing_rules(name):
         data = f.read()
     assert data.startswith(b'<?xml version="1.0" encoding="UTF-8"?>\n')
     assert b"\r" not in data and b"\t" not in data and data.endswith(b">\n")
+    if name in GENERATED:                                   # 만드는 프로그램이 한 칸씩 들여 쓴다. 지금 사전과 같은지는 v2 시험이 본다
+        return
     for number, line in enumerate(data.decode("utf-8").split("\n"), start=1):
         assert line == line.rstrip(), f"{number}행 끝에 공백"
         if line.lstrip().startswith("<"):
@@ -400,11 +410,12 @@ def test_tool_master_csv_survives_xml_byte_for_byte():
         original = f.read()
     rows = parse_tool_master(TOOL_CSV)
     assert len(rows) == 50 and rows_to_csv(rows) == original
-    exported = export_tool_catalog_xml(rows)
-    returned = parse_tool_catalog_xml(exported)
-    assert returned == rows                                                      # spec_xml 과 해시까지 같다
-    assert rows_to_csv(returned) == original
-    assert export_tool_catalog_xml(returned) == exported                         # XML 도 다시 내보내면 같은 바이트다
+    for fmt in ("v1", "v2"):
+        exported = export_tool_catalog_xml(rows, fmt)
+        returned = parse_tool_catalog_xml(exported)
+        assert returned == rows                                                  # spec_xml 과 해시까지 같다
+        assert rows_to_csv(returned) == original
+        assert export_tool_catalog_xml(returned, fmt) == exported                # XML 도 다시 내보내면 같은 바이트다
 
 
 def test_rows_without_a_class_choose_their_tag_by_the_filled_cells():
@@ -437,6 +448,7 @@ def test_every_allowed_cell_survives_with_extreme_values(tag):
     if tag == "unknown_tool":
         assert tool_tag(row) == "unknown_tool"
     assert round_trip([row]) == [row]
+    assert [{c: r[c] for c in TOOL_COLUMNS} for r in parse_tool_catalog_xml(export_tool_catalog_xml([row]))] == [row]      # 표준 형식(v2)도
 
 
 def test_blank_and_zero_stay_different():
@@ -444,6 +456,7 @@ def test_blank_and_zero_stay_different():
     blank = {**dict.fromkeys(TOOL_COLUMNS), "iso14649_class": "TOUCH_PROBE", "cutter_diameter": Decimal("6")}
     zero = {**blank, "hand_of_cut": "NEUTRAL", "number_of_teeth": 0, "coolant_through": False, "stock_count": 0}
     assert round_trip([blank, zero]) == [blank, zero]
+    assert [{c: r[c] for c in TOOL_COLUMNS} for r in parse_tool_catalog_xml(export_tool_catalog_xml([blank, zero]))] == [blank, zero]
 
 
 # ---------------------------------------------------------------------------

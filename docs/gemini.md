@@ -5,7 +5,7 @@
 > 기록한 단일 사양서입니다. 코드를 그대로 옮겨 적는 대신 **동작 규칙·자료 구조·판단 근거**를
 > 서술합니다. 실제 코드와 어긋나는 부분이 보이면 코드가 정답이며, 이 문서를 고쳐 주세요.
 >
-> **기준 버전** V3.3.7 · **대상 독자** 이 시스템을 인수인계받거나 재구축하는 개발자
+> **기준 버전** V3.3.8 · **대상 독자** 이 시스템을 인수인계받거나 재구축하는 개발자
 
 ---
 
@@ -45,12 +45,13 @@ CNC 공작기계 한 번의 가공에서 쏟아지는 **서로 다른 여섯 종
 | 표면 조도 | CSV | ~30KB × N | 조도 측정기 |
 | 3D 도면 | STEP / STL | ~30KB~15MB | CAD |
 
-여기에 사람이나 CAPP 이 만드는 **계획 자료** 둘이 더 있습니다. 둘 다 ISO 14649 XML 이고 규격은 `docs/schemas/` 의 XSD 입니다.
+여기에 사람이나 CAPP 이 만드는 **계획 자료** 둘이 더 있습니다. 둘 다 ISO 14649 XML 이고 규격은 `docs/schemas/` 의 XSD 입니다. 형식이 둘 있고 모두 읽습니다. V3.3.8 부터 내보내는
+**표준 형식**(`<iso_10303_28>`)과 V3.3.7 까지의 **기존 형식**입니다 ([6.9](#69-iso-14649-표준-형식-stepnc_bindingpy)).
 
 | 자료 | 형식 | 규모 | 나오는 곳 |
 | :--- | :--- | :--- | :--- |
-| 공정계획 | STEP-NC XML (`<step_nc_plan>`) | ~수십 KB | CAPP / 작업자. 가공 전에 등록한다 |
-| 공구 마스터 | XML (`<tool_catalog>`) 또는 CSV · XLSX | ~수십 KB | 공구 관리자 |
+| 공정계획 | STEP-NC XML (`<iso_10303_28>` · 기존 `<step_nc_plan>`) | ~수십 KB | CAPP / 작업자. 가공 전에 등록한다 |
+| 공구 마스터 | XML (`<iso_10303_28>` · 기존 `<tool_catalog>`) 또는 CSV · XLSX | ~수십 KB | 공구 관리자 |
 
 ### 1.2 세 개의 축
 
@@ -705,7 +706,7 @@ TDMS 변환은 워커가 아니라 **별도 데몬**이 맡습니다([7.6](#76-�
    > (실측: 7회 발생 시 NC 처리가 70초 지연)
 3. **공구 마스터 파일인가** — **감시 폴더 맨 위**에 있고 이름에 `공구 마스터` · `tool_iso14649` ·
    `실험실 공구 정리` 가 있는 `.csv` / `.xlsx` / `.xml` 이면 `tool_inserter.sync_from_watch_folder` 로 (일반 `.csv` 인
-   조도 데이터보다 먼저 거른다). `.xml` 은 맨 바깥 태그가 `<tool_catalog>` 여야 한다. 하위 폴더에 있는 같은 이름의
+   조도 데이터보다 먼저 거른다). `.xml` 은 공구만 든 `<iso_10303_28>` 이나 `<tool_catalog>` 여야 한다. 하위 폴더에 있는 같은 이름의
    파일은 반영하지 않고 알린다. 옛 실험실 시트는 형식을 보고, 이미 반영된 파일 · 보관본보다 오래된 파일은 내용과
    수정 시각을 보고 반영하지 않는다 ([6.7](#67-공구-마스터-tool_inserterpy))
 4. **지원 확장자인가** — `.step .stp .stl .txt .csv .fpk .xml .tdms .log .nc` 외에는 무시
@@ -771,9 +772,9 @@ Job 폴더에서 파일만 지워졌고 폴더가 남아 있으면 복원하지 
 | 종류 | 맨 바깥 태그 | Job `XML/` 에 있을 때 | `STEPNC_Plans/` 에 있을 때 |
 | :--- | :--- | :--- | :--- |
 | `EQUIPMENT_LEGACY` | `<WorkModel>` | 아래 순서대로 처리 (예전과 같음) | 받지 않음 |
-| `STEPNC_PLAN` | `<step_nc_plan>` | 계획을 등록하고 **그 Job 을 연결** (6.8) | 계획만 등록 |
+| `STEPNC_PLAN` | `<iso_10303_28>`(작업 계획이 있음) · `<step_nc_plan>` | 계획을 등록하고 **그 Job 을 연결** (6.8) | 계획만 등록 |
 | `STEPNC_FOREIGN` | 내용은 공정계획인데 태그가 다름 (`<TOOLPATH_RIGHT>` 등) | 받지 않고 까닭을 알림 | 같음 |
-| `TOOL_MASTER` | `<tool_catalog>` | 받지 않고 감시 폴더 맨 위에 놓으라고 알림 | 같음 |
+| `TOOL_MASTER` | `<iso_10303_28>`(공구만 있음) · `<tool_catalog>` | 받지 않고 감시 폴더 맨 위에 놓으라고 알림 | 같음 |
 | `UNKNOWN` | 그 밖 | 건너뜀 | 받지 않음 |
 
 장비 XML 은 가공 메타데이터를 읽어 **Part → Workplan → Workingstep → Job** 계층 전체를 만듭니다.
@@ -975,7 +976,9 @@ CNC_LOG_SIGNATURE_COLUMNS = {'cls', 'crpm', 'cfr', 'ctime', 'cut'}
 공구 마스터를 바꾸는 **유일한 경로**이며, 업서트가 아니라 **전체 교체**입니다. 입력 형식은 셋입니다.
 
 - `docs/tool_iso14649.csv` 와 같은 **ISO 14649 형식 CSV · XLSX** (첫 줄 = 테이블 열 이름, 21개 열)
-- **XML** (`<tool_catalog>`, `docs/schemas/iso14649_tool_v1.xsd`). 공구 종류마다 태그가 다르고 있는 칸도 다르다.
+- **XML**. 내보내는 것은 표준 형식([6.9](#69-iso-14649-표준-형식-stepnc_bindingpy))이고, 기존 형식(`<tool_catalog>`,
+  `docs/schemas/iso14649_tool_v1.xsd`)도 받는다. 기존 형식의 공구 태그 하나가 곧 DB 에 저장하는 `spec_xml` 이라, 표준
+  파일도 이 태그로 바꾼 뒤 같은 검사를 거친다. 공구 종류마다 태그가 다르고 있는 칸도 다르다.
   CSV 에 없는 인서트(`<cutting_component>`) · 홀더 · 추천 절삭조건을 담는다. 읽고 쓰는 코드는 `backend/tool_xml.py`
 
 대시보드 업로드, 수집기(감시 폴더 맨 위의 `공구 마스터.xml` / `.csv`), 마이그레이션이 모두 이 코드를 씁니다.
@@ -1029,13 +1032,15 @@ DB 를 초기화한 뒤 보관소에서 복원하면 DB 가 비어 있고 파일
 
 ### 6.8 공정계획 파서 (`parsers/stepnc_xml_parser.py`)
 
-STEP-NC XML(`<step_nc_plan>`, 규격 `docs/schemas/iso14649_milling_plan_v1.xsd`)을 읽어 Workplan 하나와 워킹스텝들을 만듭니다.
+STEP-NC XML 을 읽어 Workplan 하나와 워킹스텝들을 만듭니다. 표준 형식([6.9](#69-iso-14649-표준-형식-stepnc_bindingpy))은
+`parsers/stepnc_plan_v2.py` 가, 기존 형식(`<step_nc_plan>`, 규격 `docs/schemas/iso14649_milling_plan_v1.xsd`)은 이 파일이 읽습니다.
+읽은 뒤의 등록 · 신원 · 연결 규칙은 같습니다.
 NC 없이도 계획이 서므로 **가공하기 전에** 등록할 수 있습니다.
 
 **등록** (`load_plan`)
 
 1. XSD 로 검사하고, 틀리면 아무것도 바꾸지 않고 `StepNcPlanError` 에 줄 번호와 한국어 설명을 담아 올립니다. 화면은 그 설명을 보이고
-   수집기는 로그에 남깁니다(파일은 그 자리에 둡니다). NC 에서 만들어 내보낸 XML(`generated_from="NC"`)은 받지 않습니다.
+   수집기는 로그에 남깁니다(파일은 그 자리에 둡니다). NC 에서 만들어 내보낸 XML 은 받지 않습니다(`generated_from="NC"`, 표준 형식은 머리글의 `originating_system` 도 봅니다).
 2. 정규형 해시로 신원을 정합니다. 같은 내용이 이미 있으면 새로 만들지 않습니다.
 3. 같은 경로의 파일이 다른 내용으로 바뀐 것이면 수정본입니다. **Job 이 없는 계획은 그 자리에서 바꾸고**(같은 `workplan_id`),
    **Job 이 있는 계획은 그대로 두고** 새 계획을 만듭니다. 이미 가공한 Job 의 계획은 바뀌지 않습니다.
@@ -1052,7 +1057,38 @@ NC 없이도 계획이 서므로 **가공하기 전에** 등록할 수 있습니
 - 계획 파일이 한 Job 에 둘이면 먼저 연결된 쪽을 두고 알립니다. 그 파일을 지우면 남은 쪽으로 옮깁니다([5.4](#54-자동-복원)).
 
 **내보내기** (`export_file`) — 공정계획은 보관한 원문을 바이트 그대로, NC 계획은 DB 의 워킹스텝으로 XML 을 만들어 줍니다.
-화면과 REST API(`/api/v1/workplans/{workplan_id}/xml`)가 같은 함수를 씁니다.
+화면과 REST API(`/api/v1/workplans/{workplan_id}/xml`)가 같은 함수를 씁니다. 형식은 `fmt`(`v2` 표준 · `v1` 기존)와
+`standard_only`(확장을 뺌)로 고릅니다. 표준이 요구하는 값이 모자라면 `StepNcPlanError` 에 모자란 값의 목록이 담깁니다.
+
+### 6.9 ISO 14649 표준 형식 (`stepnc_binding.py`)
+
+ISO 14649-10 · 11 · 111 의 EXPRESS 정의를 ISO 10303-28 의 기본 XML 표현으로 적은 형식입니다. DB 와 표준 속성의 대응표와
+설계 근거는 [설계안](iso14649_conformance_stage1_design.md), 검증 결과와 확인하지 못한 것은
+[적합성 보고서](iso14649_conformance_report.md)에 있습니다.
+
+```
+<exp:iso_10303_28>
+  <exp:header>  이름 · 만든 프로그램(originating_system)
+  <m11:uos>     표준 자료. 엔티티마다 id 로 한 번 적고 ref 로 가리킨다. mdb 는 여기에 없다
+  <mdb:extension>  표준에 자리가 없는 값. ref 로 위의 엔티티를 가리킨다. 지워도 표준에 맞는 파일이다
+```
+
+| 파일 | 하는 일 |
+| :--- | :--- |
+| `docs/schemas/iso14649_express_dictionary.json` | 표준 사전. 엔티티 313개(그중 168개는 이름과 계층만), 속성의 형 · 필수 여부 · 개수, WHERE 규칙 |
+| `iso14649_schema.py` | 사전을 읽고 `docs/schemas/v2/*.xsd` 를 만든다. `--write` · `--check` · `--check-express <원문>` |
+| `stepnc_binding.py` | 읽기 검사(구조 · 참조 · WHERE 규칙 · 확장), 쓰기(`Writer`), 확장 떼기(`strip_extension`) |
+| `tool_xml_v2.py` | `spec_xml` 태그 ↔ 표준 공구. 표준 충족 판정(`conformance`), 빈 템플릿 |
+| `parsers/stepnc_plan_v2.py` · `stepnc_plan_v2_export.py` | 표준 공정계획 읽기 · 워킹스텝에서 쓰기 |
+
+- **DB 에는 기존 형식으로 저장합니다.** `tool.spec_xml` · `workingstep.planned_tool_spec` · 공구 스냅샷은 바뀌지 않습니다. 표준에만
+  있는 값(나사 피치 등)은 `spec_xml` 의 `<standard_attributes>` 에 둡니다. 등록한 계획의 원문은 어느 형식이든 바이트 그대로입니다.
+- **단위**: 표준은 이송 m/s, 주축 1/s 이고 양수가 반시계 방향이라 M3 는 음수입니다. DB 의 mm/min · RPM 과는 읽고 쓸 때 바꿉니다.
+- **지어내지 않습니다.** 표준의 필수 값을 모르는 공구는 확장에만 적고(`mdb:missing`), 그 공구를 쓰는 계획은 표준 형식으로 내보내지
+  않습니다. 회전 방향 · 절삭유 · 동기 탭은 DB 에 없어 보관한 NC 원문에서 읽습니다. 정한 가정은 둘입니다: 엔드밀 · 볼 · 불노즈의
+  진입각 90도(`mdb:assumed`), 치수 공차 0(`tolerance_basis`). 부품에 `global_tolerance` 가 있으면 그 값을 씁니다.
+- **사전을 고치면** `python backend/iso14649_schema.py --write`, 공구의 자리를 고치면 `python backend/tool_xml_v2.py --write`, 예제는
+  `python backend/tests/plan_v2_support.py --write` 로 다시 만듭니다. 만든 파일이 코드와 다르면 시험이 실패합니다.
 
 ---
 
@@ -1633,7 +1669,11 @@ Streamlit 의 `session_state` 는 **웹소켓 세션에 묶여 있어 새로고�
 ```python
 @st.cache_data(ttl=60)
 def load_data(query, params=None): ...
+def records(frame): ...          # 행마다 dict, 빈 칸은 None
 ```
+
+행을 하나씩 다룰 때는 `records` 를 씁니다. pandas 3 은 글자 열의 NULL 을 NaN 으로 주는데, NaN 은 참이라 `값 or ""` 가
+걸러 내지 못합니다. 빈 칸이 있는 행과 없는 행이 섞일 때만 드러나므로 한 행짜리 시험으로는 잡히지 않습니다.
 
 > **TTL 60초는 UI 지연의 원인입니다.** DB 가 갱신되어도 화면은 최대 60초 뒤에 반영됩니다.
 > 화면을 조작하면(필터 변경·재실행) 즉시 갱신됩니다. 편집 후에는 `st.cache_data.clear()` 를
@@ -1864,13 +1904,15 @@ python tools/run_system.py
 | `verify_reset.py` | **단독 실행** | 초기화를 시험용 스키마 `orcus_reset_selftest` 에서 실제로 돌려 봄 (실제 DB 는 읽기만, 끝나면 스키마 삭제) |
 | `test_setup_target.py` | `pytest` | 설치 마무리: `.env` 쓰기 · `my.ini` · 입력 검사 · `sc` 출력 해석 · Setup 과의 약속 (MySQL 없음) |
 | `test_xml_safe.py` · `test_iso14649_tool_schema.py` · `test_iso14649_plan_schema.py` | `pytest` | 안전한 XML 읽기 · 두 해시 · XSD 와 템플릿 · 예제 |
+| `test_iso14649_conformance.py` · `test_iso14649_tool_v2.py` · `test_stepnc_plan_v2.py` | `pytest` | 표준 형식: 적합성 L1 ~ L4 · 한 군데씩 망가뜨린 파일 · 왕복 · 단위 · 거부 |
+| `verify_iso14649_conformance.py [파일.xml]` | **단독 실행** | 표준 적합성 검증. 파일을 주면 그 파일만 본다 (DB 없음) |
 | `test_tool_xml.py` · `test_tool_master_xml.py` · `test_tool_master_screen.py` | `pytest` | 공구 XML 왕복 · 정본 · 인서트/홀더 승계 · 화면 |
 | `test_stepnc_xml_parser.py` · `test_stepnc_preview.py` · `test_stepnc_recovery.py` | `pytest` | 공정계획 적재와 연결(파일 도착 순서 24가지) · 등록 전 예고 · 복원과 무결성 |
 | `test_plan_screens.py` · `test_plan_views.py` · `test_api_xml_endpoints.py` · `test_api_serializers.py` | `pytest` | 공정계획 화면 · 계층/다운로드/DB 화면 · REST API |
 | `test_job_folders.py` · `test_job_nc.py` · `test_schema_patch.py` | `pytest` | 폴더 하나 = Job 하나 · Job 마다 자기 NC · 스키마 보정 |
 | `verify_schema_patch.py` · `verify_tool_master_xml.py` · `verify_stepnc_plan.py` · `verify_job_folders.py` | **단독 실행** | 위 규칙을 실제 MySQL 의 시험용 스키마에서 확인 (실제 DB 는 읽기만) |
 | `verify_uninstaller.py <설치 폴더>` | **단독 실행** | **시험용 설치본**을 실제 제거 프로그램으로 지우며 묻는 창 · 끝내는 프로그램 · 종료 코드 확인. 끝나면 제거되어 있음 (15.7) |
-| `verify_e2e_stepnc_xml.py <설치 폴더>` | **단독 실행** | **시험용 설치본**에서 등록 → Job 연결 → 내보내기 → 보관소 복원까지. 시험용 설치본이 아니면 시작하지 않음 (15.7) |
+| `verify_e2e_stepnc_xml.py <설치 폴더>` | **단독 실행** | **시험용 설치본**에서 기존 형식 · 표준 형식 · 외부 표준 파일의 등록 → Job 연결 → 내보내기 → 보관소 복원까지. 시험용 설치본이 아니면 시작하지 않음 (15.7) |
 
 ```bash
 python -m pytest backend/tests -q --ignore=backend/tests/test_controller_integration.py --ignore=backend/tests/test_tdms_alignment.py
@@ -1974,7 +2016,7 @@ LZMA2 솔리드 압축 뒤 약 150 MB. `.env` · `data\` · 보관소는 담지 
 - **패키지 자체 시험 코드(`tests/`)는 뺀다** — numpy · pandas · scipy · pyarrow. 실행에 쓰이지 않습니다.
 - **런타임은 파이썬 판 + 패키지 목록이 같으면 다시 만들지 않는다** (`.build-stamp`, `--rebuild-runtime`). 목록이 바뀌면
   저절로 다시 만듭니다. 만든 뒤 `RUNTIME_SMOKE` 로 불러 보는데, `lxml` 은 XSD 검증과 정규형 결과까지 봅니다.
-- **`docs/schemas/` 를 함께 담는다** — XSD 와 빈 템플릿은 프로그램이 실행 중에 읽습니다.
+- **`docs/schemas/` 를 함께 담는다** — 표준 사전 · XSD · 빈 템플릿은 프로그램이 실행 중에 읽습니다.
 
 ### 15.3 설치 순서
 
@@ -2064,4 +2106,4 @@ LZMA2 솔리드 압축 뒤 약 150 MB. `.env` · `data\` · 보관소는 담지 
 
 ---
 
-*이 문서는 V3.3.7 기준입니다. 코드를 고치면 해당 절도 함께 갱신해 주세요.*
+*이 문서는 V3.3.8 기준입니다. 코드를 고치면 해당 절도 함께 갱신해 주세요.*

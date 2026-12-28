@@ -5,7 +5,7 @@ import streamlit as st
 
 import job_layout
 
-from .common import PROJECT_ROOT, RAW_DATA_DIR, engine, load_data, per_upload
+from .common import PROJECT_ROOT, RAW_DATA_DIR, engine, load_data, per_upload, records
 from .auth_view import current_worker_name
 from .plan_upload import render_job_plan, render_plan_registration
 from .tool_picker import render_tool_picker
@@ -93,7 +93,7 @@ def _list_jobs(project_name, part_name):
         ORDER BY j.job_id
     """, params={"project": project_name, "part": part_name})
     labels, folder_by_label = [], {}
-    for _, row in df.iterrows():
+    for row in records(df):
         sf = row['source_folder']
         if not sf:
             continue      # 폴더를 모르면 파일을 넣을 자리가 없다

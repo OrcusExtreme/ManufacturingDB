@@ -12,10 +12,12 @@ AppTest 로 그려서 고르고 누른다. 시험용 부품(E2E_STEPNC_PART)을 
 검사 항목
   1. DB 구조: 더 붙일 컬럼이 없고 tool 의 컬럼 순서가 models.py 와 같다. 모든 공구의 spec_xml 이 규격에 맞고 제원과 같다
   2. 공구 마스터 XML 을 감시 폴더에 놓으면(엑셀처럼 임시 파일의 이름을 바꿔 저장해도) 반영되고, 원래 파일을 놓으면 원래대로 돌아온다
-  3. 공정계획을 화면에서 등록하면 Job 없이도 계층형 마스터 데이터에 나온다. 틀린 파일은 등록되지 않는다
+  3. 공정계획을 화면에서 등록하면 Job 없이도 계층형 마스터 데이터에 나온다. 틀린 파일은 등록되지 않는다. 첫 계획은 기존
+     형식, 고친 계획은 표준 형식이고, 다른 프로그램이 만든 순수한 표준 파일도 하나 넣는다
   4. 등록된 계획과 TDMS 만으로 Job 을 만들고(NC 없음), 그 Job 의 계획을 바꾼다. 연결은 수집기가 한다. 파일 탐색기에서 새 계획을
      먼저 넣고 옛 파일을 지우거나, 이름을 바꿔 덮어 저장해도 다시 켜지 않고 알아챈다
-  5. NC 로 만든 Job 은 예전처럼 NC 에서 워킹스텝을 얻고, 내보낸 XML 이 규격에 맞는다. 계획의 XML 은 올린 파일과 바이트까지 같다
+  5. NC 로 만든 Job 은 예전처럼 NC 에서 워킹스텝을 얻고, 내보낸 XML 이 규격에 맞는다. 계획의 XML 은 올린 파일과 바이트까지 같다.
+     공구의 게이지 길이가 없으면 표준 형식은 까닭을 알리고 거부하고, 공구 마스터에 넣으면 표준에 맞는 파일이 나온다
   6. 부품을 DB 와 폴더에서 모두 지우고 보관소로 되돌리면, 수집기가 같은 계획 · 같은 연결 · 같은 워킹스텝을 다시 만든다
   7. 시험용 부품을 지우면 원래 있던 행과 파일이 시작 때와 같다
 """
@@ -23,6 +25,7 @@ import configparser
 import hashlib
 import json
 import logging
+import math
 import os
 import shutil
 import socket
@@ -31,13 +34,16 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
+from decimal import Decimal
 
 if sys.stdout.encoding and sys.stdout.encoding.lower() != 'utf-8':
     sys.stdout.reconfigure(encoding='utf-8')
 
 PROJECT, PART = "E2E_STEPNC", "E2E_STEPNC_PART"
-PLAN_FILE, REVISED_FILE = "작업 지시.xml", "작업 지시 2판.xml"
+PLAN_FILE, REVISED_FILE = "작업 지시.xml", "작업 지시 2판.xml"            # 앞은 기존 형식, 뒤는 표준 형식
+OUTSIDE_FILE = "bracket.xml"                                          # 다른 프로그램이 만든 표준 파일을 본뜬 것
 TOOL_MASTER = "공구 마스터.xml"
 failures = []
 
@@ -71,9 +77,10 @@ def clean_env():
 
 
 def write_inputs(folder):
-    """시험 파일 여섯 개. 만드는 코드가 pytest 를 쓰는 시험 모듈에 있어, pytest 가 없는 설치본의 파이썬 대신 여기서 만든다."""
+    """시험 파일들. 만드는 코드가 pytest 를 쓰는 시험 모듈에 있어, pytest 가 없는 설치본의 파이썬 대신 여기서 만든다."""
     tests_dir = os.path.dirname(os.path.abspath(__file__))
     sys.path[:0] = [os.path.dirname(tests_dir), tests_dir]
+    from plan_v2_support import EXTERNAL_PLAN, as_a_persons_plan, export, steps_from
     from test_pipeline_two_files import NC_TEXT, TDMS_NAME, build_rows, write_tdms
     from test_stepnc_xml_parser import synth_plan
 
@@ -81,8 +88,13 @@ def write_inputs(folder):
         root.find("workpiece/project_code").text, root.find("workpiece/part_name").text = PROJECT, PART
 
     plan = synth_plan(edit=named)
-    for name, data in ((PLAN_FILE, plan), (REVISED_FILE, synth_plan(feed=999.0, edit=named)),
+    faster = [step | {"feed_rate": 999.0} for step in steps_from(NC_TEXT)]
+    _steps, standard = export(NC_TEXT, steps=faster, program="O1234", project_code=PROJECT, part_name=PART)
+    with open(EXTERNAL_PLAN, "rb") as f:
+        outside = f.read()
+    for name, data in ((PLAN_FILE, plan), (REVISED_FILE, as_a_persons_plan(standard)), (OUTSIDE_FILE, outside),
                        ("broken.xml", plan.replace(b"<feed_rate>711.0<", "<feed_rate>빠르게<".encode(), 1)),
+                       ("broken standard.xml", outside.replace(b'ref="tool.06"', b'ref="tool.07"')),
                        ("O1234.nc", NC_TEXT.encode())):
         with open(os.path.join(folder, name), "wb") as f:
             f.write(data)
@@ -126,6 +138,24 @@ def until(cond, timeout=45):
             return True
         time.sleep(0.5)
     return False
+
+
+def plain_value(value):
+    """DB 에서 읽은 값을 계획에서 읽은 값과 견줄 수 있게 한다: JSON 은 풀고 DECIMAL 은 실수로."""
+    if isinstance(value, str) and value[:1] in "[{":
+        return json.loads(value)
+    return float(value) if isinstance(value, Decimal) else value
+
+
+def alike(stored, read):
+    """DB 에서 읽은 값과 계획에서 읽은 값이 같은지. MySQL 의 FLOAT 은 유효 숫자 여섯 자리로 읽힌다."""
+    if isinstance(stored, dict) and isinstance(read, dict):
+        return stored.keys() == read.keys() and all(alike(stored[key], read[key]) for key in stored)
+    if isinstance(stored, (list, tuple)) and isinstance(read, (list, tuple)):
+        return len(stored) == len(read) and all(map(alike, stored, read))
+    if isinstance(stored, float) or isinstance(read, float):
+        return None not in (stored, read) and math.isclose(stored, read, rel_tol=1e-5, abs_tol=1e-9)
+    return stored == read
 
 
 def tree(folder, skip=()):
@@ -313,7 +343,10 @@ class EndToEnd:
         rows = tool_xml.parse_tool_catalog_xml(catalog)
         check("내보낸 공구 마스터 XML 이 규격에 맞고 DB 와 같음",
               [row["spec_xml_sha256"] for row in rows] == tool_inserter._spec_xml_hashes())
-        check("보관소의 공구 마스터 정본이 DB 와 같음", self.kept_tools() == catalog)
+        # V3.3.7 에서 올라온 설치본의 정본은 다음에 공구 마스터를 바꿀 때까지 옛 형식으로 남는다. 내용은 어느 쪽이든 같아야 한다
+        self.kept_v1 = self.kept_tools() == tool_inserter.export_tool_master_xml(fmt="v1")
+        check(f"보관소의 공구 마스터 정본이 DB 와 같음 ({'기존' if self.kept_v1 else '표준'} 형식)",
+              self.kept_v1 or self.kept_tools() == catalog)
         return catalog
 
     def kept_tools(self):
@@ -330,7 +363,7 @@ class EndToEnd:
         if os.path.exists(path):
             print(f"  --   감시 폴더에 {TOOL_MASTER} 이 이미 있어 건너뜁니다")
             return
-        root = etree.fromstring(catalog)
+        root = etree.fromstring(tool_inserter.export_tool_master_xml(fmt="v1"))      # 고친 파일은 옛 형식, 되돌리는 파일은 표준 형식
         shopfloor = root.find("*/shopfloor")
         memo = shopfloor.find("memo")
         if memo is None:
@@ -344,28 +377,43 @@ class EndToEnd:
                                        lambda: self.rows("SELECT COUNT(*) FROM tool WHERE memo = 'E2E_STEPNC 시험'") == [(1,)]
                                        and self.tools(but=changed_only) == rest),
                                       ("원래 파일을 놓으면 원래대로", catalog, lambda: self.tools() == before)):
-                with open(path + ".새로", "wb") as f:
-                    f.write(data)
-                os.replace(path + ".새로", path)              # 엑셀과 여러 편집기가 이렇게 저장한다
-                # 정본까지 쓴 뒤에 다음 파일을 놓는다. 수집기는 정본보다 오래된 파일을 반영하지 않는다
-                check(label, until(lambda: done() and self.kept_tools() == tool_inserter.export_tool_master_xml()))
+                check(label, self.put_tools(data, done))
         finally:
-            self.stop()                       # 켜져 있으면 지운 파일을 되돌린다
-            with open(path, "wb") as f:
-                f.write(catalog)
-            if self.tools() != before:        # 실패했어도 공구 마스터는 원래대로 돌려놓는다
-                tool_inserter.parse_and_insert_tools(path)
-            os.remove(path)
-            self.start()
+            self.reset_tools(catalog, before)
+
+    def put_tools(self, data, done):
+        """감시 폴더에 공구 마스터를 놓고 수집기가 반영할 때까지 기다린다."""
+        import tool_inserter
+        path = os.path.join(self.raw, TOOL_MASTER)
+        with open(path + ".새로", "wb") as f:
+            f.write(data)
+        os.replace(path + ".새로", path)                      # 엑셀과 여러 편집기가 이렇게 저장한다
+        # 정본까지 쓴 뒤에 다음 파일을 놓는다. 수집기는 정본보다 오래된 파일을 반영하지 않는다
+        return until(lambda: done() and self.kept_tools() == tool_inserter.export_tool_master_xml())
+
+    def reset_tools(self, catalog, before):
+        """감시 폴더의 공구 마스터를 치운다. 앞에서 실패했어도 DB 의 공구 마스터는 원래대로 돌려놓는다."""
+        import tool_inserter
+        path = os.path.join(self.raw, TOOL_MASTER)
+        self.stop()                           # 켜져 있으면 지운 파일을 되돌린다
+        with open(path, "wb") as f:
+            f.write(catalog)
+        if self.tools() != before:
+            tool_inserter.parse_and_insert_tools(path)
+        os.remove(path)
+        self.start()
 
     def registration(self):
         print("\n[3] 공정계획 선등록")
         from components.data_upload import PLAN_PURPOSE
         os.makedirs(os.path.join(self.raw, PROJECT, PART))      # AppTest 는 목록에 없는 이름을 고르지 못한다. 폴더만 있어도 목록에 나온다
-        self.plan_hash, self.revised_hash = (self.hash_of(name) for name in (PLAN_FILE, REVISED_FILE))
+        self.plan_hash, self.revised_hash, self.outside_hash = (self.hash_of(name) for name in (PLAN_FILE, REVISED_FILE, OUTSIDE_FILE))
         screen = Screen(upload_page).pick("dl_purpose", PLAN_PURPOSE).pick("dl_project", PROJECT).pick("dl_part", PART)
         screen.upload("uploader_plan_only", "broken.xml", self.inputs["broken.xml"])
         check("틀린 파일은 까닭을 알리고 등록 단추가 없음", screen.says("공정계획으로 받을 수 없습니다") and screen.says("feed_rate")
+              and not [b for b in screen.at.button if b.key == "btn_submit_plan"])
+        screen.upload("uploader_plan_only", "broken standard.xml", self.inputs["broken standard.xml"])
+        check("틀린 표준 파일도 까닭을 알리고 등록 단추가 없음", screen.says("공정계획으로 받을 수 없습니다") and screen.says("tool.07")
               and not [b for b in screen.at.button if b.key == "btn_submit_plan"])
         for name in (PLAN_FILE, REVISED_FILE):
             screen.upload("uploader_plan_only", name, self.inputs[name]).click("btn_submit_plan")
@@ -379,7 +427,8 @@ class EndToEnd:
         planned = {f"XML:{plan.plan_xml_hash}": [step["feed_rate"] for step in plan.steps]
                    for plan in (read_plan(self.inputs[name]) for name in (PLAN_FILE, REVISED_FILE))}
         feeds = {p[1]: [step[STEP_COLUMNS.index("feed_rate")] for step in p[4]] for p in found}
-        check("워킹스텝이 계획의 값", feeds == planned and all(planned.values()), feeds)
+        check("워킹스텝이 계획의 값 (기존 형식 711 · 표준 형식 999 mm/min)", feeds == planned
+              and [set(planned[h]) for h in (self.plan_hash, self.revised_hash)] == [{711.0}, {999.0}], feeds)
         stored = {f"{PROJECT}/{PART}/STEPNC_Plans/{name}": hashlib.sha256(self.inputs[name]).hexdigest() for name in (PLAN_FILE, REVISED_FILE)}
         check("감시 폴더와 보관소에 올린 파일 그대로", all({k: v for k, v in tree(root).items() if k.startswith(PROJECT)} == stored
                                                 for root in (self.raw, self.vault)))
@@ -391,6 +440,21 @@ class EndToEnd:
         titles = [e.label for e in page.expander]
         check("계층형 마스터 데이터에 Job 없는 계획 둘이 나옴",
               not page.exception and sum("O1234" in t and "STEP-NC XML" in t and "Job 없음 (선등록)" in t for t in titles) == 2, titles)
+        self.outside_plan(screen)
+
+    def outside_plan(self, screen):
+        """다른 프로그램이 만든 순수한 표준 파일. 절삭 속도와 날당 이송으로 적혀 있어 환산해 넣는다."""
+        from parsers.stepnc_xml_parser import STEP_COLUMNS, read_plan
+        screen.upload("uploader_plan_only", OUTSIDE_FILE, self.inputs[OUTSIDE_FILE])
+        check("표준 파일에서 무엇을 환산했는지 알림", screen.says("절삭 속도 5 m/s") and screen.says("날당 이송 0.1 mm"))
+        screen.click("btn_submit_plan")
+        check(f"{OUTSIDE_FILE}: 등록했다고 알림", screen.says("새 공정계획으로 등록했습니다"))
+        time.sleep(3)
+        [rows] = [p[4] for p in self.settled(self.plans) if p[1] == self.outside_hash] or [[]]
+        names = ("step_order", "tool_number", "feature_type", "operation_type", "spindle_speed", "feed_rate", "start_position", "end_position")
+        steps = read_plan(self.inputs[OUTSIDE_FILE]).steps
+        stored, read = [[plain_value(row[STEP_COLUMNS.index(n)]) for n in names] for row in rows], [[step[n] for n in names] for step in steps]
+        check("표준 파일의 워킹스텝이 읽은 값과 같음", len(steps) == 5 and alike(stored, read), (stored, read))
 
     def hash_of(self, name):
         import parsers.stepnc_xml_parser as sp
@@ -448,16 +512,22 @@ class EndToEnd:
               (self.converted(self.nc_job) or {}).get("nc_sha256") is not None), self.job_hash(self.nc_job))
         workplan_id = self.workplan_id(nc_hash)
         with self.Session() as db:
-            exported = sp.export_file(db, workplan_id)
+            exported = sp.export_file(db, workplan_id, "v1")
+            try:                                        # 공구 마스터에 게이지 길이가 없으면 표준 형식으로는 내보낼 수 없다
+                standard, lacking = sp.export_file(db, workplan_id).content, []
+            except sp.StepNcPlanError as e:
+                standard, lacking = None, e.problems
         from lxml import etree
+        from stepnc_binding import read_document, strip_extension
+        check("표준 형식은 표준에 맞거나, 모자란 값을 알리고 거부함", bool(lacking) if standard is None else
+              [read_document(data).problems for data in (standard, strip_extension(standard))] == [[], []], lacking)
         root = etree.fromstring(exported.content)
         kept = [c for c in sp.STEP_COLUMNS if c not in ("plan_step_id", "feature_id_ref", "operation_id_ref", "allowance", "setup_info",
                                                         "plan_note", "planned_tool_spec", "spec_xml")]
         stored = self.rows(f"SELECT {', '.join(kept)} FROM workingstep WHERE workplan_id = :w ORDER BY step_order", w=workplan_id)
-        plain = lambda v: json.loads(v) if isinstance(v, str) and v[:1] in "[{" else v
         check("NC 에서 만든 XML 이 규격에 맞고, 다시 읽은 워킹스텝이 DB 와 같음",
               sp.plan_schema().validate(root) and root.get("generated_from") == "NC" and stored
-              and [[plain(v) for v in row] for row in stored] == [[step[c] for c in kept] for step in sp.steps_from_plan(root)])
+              and [[plain_value(v) for v in row] for row in stored] == [[step[c] for c in kept] for step in sp.steps_from_plan(root)])
         self.api(workplan_id, exported.content)
 
     def swap_by_hand(self, folder):
@@ -485,21 +555,71 @@ class EndToEnd:
         server = Service(self.app_dir, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", str(port),
                          cwd=os.path.join(self.app_dir, "backend"))
         try:
-            def get(path):
+            def ask(path):
                 try:
                     with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/v1{path}", timeout=20) as answer:
-                        return answer.read()
+                        return answer.status, answer.read()
+                except urllib.error.HTTPError as e:
+                    return e.code, e.read()
                 except OSError:
-                    return None
+                    return None, None
+
+            def get(path):
+                status, body = ask(path)
+                return body if status == 200 else None
             until(lambda: get("/overview") is not None, 40)
             import tool_inserter
-            check("API: 계획의 XML 은 올린 파일과 바이트까지 같음",
-                  get(f"/workplans/{self.workplan_id(self.revised_hash)}/xml") == self.inputs[REVISED_FILE])
-            check("API: NC Workplan 의 XML 은 화면과 같음", get(f"/workplans/{nc_workplan}/xml") == nc_xml)
+            check("API: 계획의 XML 은 올린 파일과 바이트까지 같음 (기존 형식 · 표준 형식 · 다른 프로그램)",
+                  [get(f"/workplans/{self.workplan_id(h)}/xml") for h in (self.plan_hash, self.revised_hash, self.outside_hash)]
+                  == [self.inputs[name] for name in (PLAN_FILE, REVISED_FILE, OUTSIDE_FILE)])
+            check("API: NC Workplan 의 XML 은 화면과 같음", get(f"/workplans/{nc_workplan}/xml?format=v1") == nc_xml)
             check("API: 공구 마스터 XML", get("/tools/export/xml") == tool_inserter.export_tool_master_xml())
+            self.standard_form(nc_workplan, ask)
         finally:
             server.stop()
             self.logs += server.lines
+
+    def standard_form(self, workplan_id, ask):
+        """NC 로 만든 계획의 표준 형식. T06 의 게이지 길이를 비우고 받아 보고, 넣고 받아 본다 (시험용 값: 게이지 120.5, 날장 30)."""
+        import parsers.stepnc_xml_parser as sp
+        import tool_inserter
+        import tool_xml
+        from stepnc_binding import GENERATED_FROM_NC, SYSTEM_NAME, read_document
+        if os.path.exists(os.path.join(self.raw, TOOL_MASTER)):
+            print(f"  --   감시 폴더에 {TOOL_MASTER} 이 이미 있어 건너뜁니다")
+            return
+        catalog, before = tool_inserter.export_tool_master_xml(), self.tools()
+
+        def measured(gauge, edge):
+            rows = tool_xml.parse_tool_catalog_xml(catalog)
+            [t06] = [row for row in rows if row["tool_code"] == "T06"]
+            t06 |= {"gauge_length": gauge, "cutting_edge_length": edge}
+            t06 |= tool_xml.spec_xml_columns(t06, extensions_from=t06["spec_xml"])
+            return self.put_tools(tool_xml.export_tool_catalog_xml(rows),
+                                  lambda: self.rows("SELECT gauge_length, cutting_edge_length FROM tool WHERE tool_code = 'T06'") == [(gauge, edge)])
+
+        address = f"/workplans/{workplan_id}/xml"
+        try:
+            applied = measured(None, None)
+            status, body = ask(address)
+            check("API: 게이지 길이가 없으면 표준 형식은 409 와 까닭, 기존 형식은 그대로", applied and status == 409
+                  and "T06" in body.decode() and "게이지 길이" in body.decode() and ask(address + "?format=v1")[0] == 200, (applied, status, body))
+            applied = measured(120.5, 30.0)
+            (status, body), (_, pure) = ask(address), ask(address + "?standard_only=true")
+            if check("API: 게이지 길이를 넣으면 표준 형식이 나옴", applied and status == 200, (applied, status, body[:300])):
+                check("표준 파일과 확장을 뺀 파일이 모두 표준에 맞음",
+                      [read_document(data).problems for data in (body, pure)] == [[], []] and b"mdb" in body and b"mdb" not in pure)
+                names = ("step_order", "tool_number", "feature_type", "operation_type", "spindle_speed", "feed_rate", "cutting_distance",
+                         "start_position", "end_position")
+                stored = [[plain_value(v) for v in row] for row in self.rows(
+                    f"SELECT {', '.join(names)} FROM workingstep WHERE workplan_id = :w ORDER BY step_order", w=workplan_id)]
+                # NC 로 만들었다는 표시를 떼야 계획으로 읽힌다
+                plan = sp.read_plan(body.replace(b' generated_from="NC"', b"").replace(GENERATED_FROM_NC.encode(), SYSTEM_NAME.encode()))
+                read = [[step[n] for n in names] for step in plan.steps]
+                check("표준 파일을 다시 읽은 워킹스텝이 DB 와 같음", stored and alike(stored, read), (stored, read))
+        finally:
+            self.reset_tools(catalog, before)
+        check("공구 마스터를 원래대로 돌려놓음", self.tools() == before)
 
     def rebuild(self):
         print("\n[6] 보관소로 되돌려 다시 수집")
@@ -539,6 +659,9 @@ class EndToEnd:
             rows = self.settled()                                # 설치 뒤 처음 켠 수집기가 할 일을 마칠 때까지
             raw, vault = tree(self.raw), tree(self.vault)
             self.tool_master(catalog)
+            check("바꾸고 되돌린 뒤의 정본은 표준 형식", self.kept_tools() == catalog)
+            if self.kept_v1:
+                vault[TOOL_MASTER] = hashlib.sha256(catalog).hexdigest()
             self.registration()
             self.jobs()
             self.rebuild()

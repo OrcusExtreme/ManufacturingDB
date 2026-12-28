@@ -1,0 +1,791 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 다른 프로그램이 만든 것을 본뜬 시험 견본. 표준에 있는 것만 있고 이 시스템의 확장(mdb)은 없다.
+     접두어 · id · 적는 순서 · 절삭 조건의 표현(절삭 속도 · 날당 이송)을 이 시스템의 출력과 일부러 다르게 했다. --><p28:iso_10303_28 xmlns:p28="urn:oid:1.0.10303.28.2.1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:mc="urn:iso10303-28:schema/Machining_schema" xmlns:ml="urn:iso10303-28:schema/Milling_schema" xmlns:mt="urn:iso10303-28:schema/Milling_machine_tool_schema" xmlns:gm="urn:iso10303-28:schema/Geometry_schema" xmlns:sm="urn:iso10303-28:schema/Geometric_model_schema" version="2.0">
+ <p28:header>
+  <p28:name>bracket</p28:name>
+  <p28:preprocessor_version>sample writer 1.0</p28:preprocessor_version>
+  <p28:originating_system>sample CAM</p28:originating_system>
+ </p28:header>
+ <ml:uos id="data" express="urn:iso10303-28:express/Milling_schema">
+  <mc:Project id="prj">
+   <Its_id>BRACKET 01</Its_id>
+   <Main_workplan>
+    <mc:Workplan ref="main" xsi:nil="true"/>
+   </Main_workplan>
+   <Its_workpieces>
+    <mc:Workpiece ref="part" xsi:nil="true"/>
+   </Its_workpieces>
+  </mc:Project>
+  <mc:Workplan id="main">
+   <Its_id>main workplan</Its_id>
+   <Its_elements>
+    <mc:Machining_workingstep ref="step.face" xsi:nil="true"/>
+    <mc:Machining_workingstep ref="step.slot" xsi:nil="true"/>
+    <mc:Workplan ref="sub" xsi:nil="true"/>
+    <mc:Machining_workingstep ref="step.hole" xsi:nil="true"/>
+   </Its_elements>
+   <Its_setup>
+    <mc:Setup ref="setup" xsi:nil="true"/>
+   </Its_setup>
+  </mc:Workplan>
+  <mc:Workplan id="sub">
+   <Its_id>pocket workplan</Its_id>
+   <Its_elements>
+    <mc:Machining_workingstep ref="step.pocket.r" xsi:nil="true"/>
+    <mc:Machining_workingstep ref="step.pocket.f" xsi:nil="true"/>
+   </Its_elements>
+  </mc:Workplan>
+  <mc:Setup id="setup">
+   <Its_id>first side</Its_id>
+   <Its_secplane>
+    <gm:Plane ref="safe" xsi:nil="true"/>
+   </Its_secplane>
+   <Its_workpiece_setup>
+    <mc:Workpiece_setup>
+     <Its_workpiece>
+      <mc:Workpiece ref="part" xsi:nil="true"/>
+     </Its_workpiece>
+     <Its_origin>
+      <gm:Axis2_placement_3d>
+       <Name>frame</Name>
+       <Location>
+        <gm:Cartesian_point>
+         <Name/>
+         <Coordinates>0 0 0</Coordinates>
+        </gm:Cartesian_point>
+       </Location>
+      </gm:Axis2_placement_3d>
+     </Its_origin>
+     <Its_instructions/>
+    </mc:Workpiece_setup>
+   </Its_workpiece_setup>
+  </mc:Setup>
+  <gm:Plane id="safe">
+   <Name>security plane</Name>
+   <Position>
+    <gm:Axis2_placement_3d>
+     <Name>frame</Name>
+     <Location>
+      <gm:Cartesian_point>
+       <Name/>
+       <Coordinates>0 0 25</Coordinates>
+      </gm:Cartesian_point>
+     </Location>
+    </gm:Axis2_placement_3d>
+   </Position>
+  </gm:Plane>
+  <mc:Workpiece id="part">
+   <Its_id>BRACKET</Its_id>
+   <Its_material>
+    <mc:Material>
+     <Standard_identifier>KS D 6759</Standard_identifier>
+     <Material_identifier>AL6061</Material_identifier>
+     <Material_property/>
+    </mc:Material>
+   </Its_material>
+   <Global_tolerance>0.05</Global_tolerance>
+   <Its_rawpiece>
+    <mc:Workpiece ref="blank" xsi:nil="true"/>
+   </Its_rawpiece>
+   <Clamping_positions>
+    <gm:Cartesian_point>
+     <Name/>
+     <Coordinates>0 40 -20</Coordinates>
+    </gm:Cartesian_point>
+    <gm:Cartesian_point>
+     <Name/>
+     <Coordinates>100 40 -20</Coordinates>
+    </gm:Cartesian_point>
+   </Clamping_positions>
+  </mc:Workpiece>
+  <mc:Workpiece id="blank">
+   <Its_id>BLANK</Its_id>
+   <Its_bounding_geometry>
+    <sm:Block>
+     <Name/>
+     <Position>
+      <gm:Axis2_placement_3d>
+       <Name>frame</Name>
+       <Location>
+        <gm:Cartesian_point>
+         <Name/>
+         <Coordinates>0 0 -30</Coordinates>
+        </gm:Cartesian_point>
+       </Location>
+      </gm:Axis2_placement_3d>
+     </Position>
+     <X>100</X>
+     <Y>80</Y>
+     <Z>30</Z>
+    </sm:Block>
+   </Its_bounding_geometry>
+   <Clamping_positions/>
+  </mc:Workpiece>
+  <mc:Machining_workingstep id="step.face">
+   <Its_id>step.face</Its_id>
+   <Its_secplane>
+    <gm:Plane ref="safe" xsi:nil="true"/>
+   </Its_secplane>
+   <Its_feature>
+    <mc:Planar_face ref="face" xsi:nil="true"/>
+   </Its_feature>
+   <Its_operation>
+    <ml:Plane_rough_milling ref="op.face" xsi:nil="true"/>
+   </Its_operation>
+  </mc:Machining_workingstep>
+  <mc:Machining_workingstep id="step.slot">
+   <Its_id>step.slot</Its_id>
+   <Its_secplane>
+    <gm:Plane ref="safe" xsi:nil="true"/>
+   </Its_secplane>
+   <Its_feature>
+    <mc:Slot ref="slot" xsi:nil="true"/>
+   </Its_feature>
+   <Its_operation>
+    <ml:Bottom_and_side_rough_milling ref="op.slot" xsi:nil="true"/>
+   </Its_operation>
+  </mc:Machining_workingstep>
+  <mc:Machining_workingstep id="step.pocket.r">
+   <Its_id>step.pocket.r</Its_id>
+   <Its_secplane>
+    <gm:Plane ref="safe" xsi:nil="true"/>
+   </Its_secplane>
+   <Its_feature>
+    <mc:Closed_pocket ref="pocket" xsi:nil="true"/>
+   </Its_feature>
+   <Its_operation>
+    <ml:Bottom_and_side_rough_milling ref="op.pocket.r" xsi:nil="true"/>
+   </Its_operation>
+  </mc:Machining_workingstep>
+  <mc:Machining_workingstep id="step.pocket.f">
+   <Its_id>step.pocket.f</Its_id>
+   <Its_secplane>
+    <gm:Plane ref="safe" xsi:nil="true"/>
+   </Its_secplane>
+   <Its_feature>
+    <mc:Closed_pocket ref="pocket" xsi:nil="true"/>
+   </Its_feature>
+   <Its_operation>
+    <ml:Bottom_and_side_finish_milling ref="op.pocket.f" xsi:nil="true"/>
+   </Its_operation>
+  </mc:Machining_workingstep>
+  <mc:Machining_workingstep id="step.hole">
+   <Its_id>step.hole</Its_id>
+   <Its_secplane>
+    <gm:Plane ref="safe" xsi:nil="true"/>
+   </Its_secplane>
+   <Its_feature>
+    <mc:Round_hole ref="hole" xsi:nil="true"/>
+   </Its_feature>
+   <Its_operation>
+    <ml:Drilling ref="op.hole" xsi:nil="true"/>
+   </Its_operation>
+  </mc:Machining_workingstep>
+  <mc:Planar_face id="face">
+   <Its_id>TOP FACE</Its_id>
+   <Its_workpiece>
+    <mc:Workpiece ref="part" xsi:nil="true"/>
+   </Its_workpiece>
+   <Its_operations>
+    <ml:Plane_rough_milling ref="op.face" xsi:nil="true"/>
+   </Its_operations>
+   <Feature_placement>
+    <gm:Axis2_placement_3d>
+     <Name>frame</Name>
+     <Location>
+      <gm:Cartesian_point>
+       <Name/>
+       <Coordinates>0 0 0</Coordinates>
+      </gm:Cartesian_point>
+     </Location>
+    </gm:Axis2_placement_3d>
+   </Feature_placement>
+   <Depth>
+    <gm:Plane>
+     <Name/>
+     <Position>
+      <gm:Axis2_placement_3d>
+       <Name>frame</Name>
+       <Location>
+        <gm:Cartesian_point>
+         <Name/>
+         <Coordinates>0 0 -1</Coordinates>
+        </gm:Cartesian_point>
+       </Location>
+      </gm:Axis2_placement_3d>
+     </Position>
+    </gm:Plane>
+   </Depth>
+   <Course_of_travel>
+    <mc:Linear_path>
+     <Distance>
+      <mc:Toleranced_length_measure>
+       <Theoretical_size>100</Theoretical_size>
+       <Implicit_tolerance>
+        <mc:Plus_minus_value>
+         <Upper_limit>0.05</Upper_limit>
+         <Lower_limit>0.05</Lower_limit>
+         <Significant_digits>2</Significant_digits>
+        </mc:Plus_minus_value>
+       </Implicit_tolerance>
+      </mc:Toleranced_length_measure>
+     </Distance>
+     <Its_direction>
+      <gm:Direction>
+       <Name/>
+       <Direction_ratios>1 0 0</Direction_ratios>
+      </gm:Direction>
+     </Its_direction>
+    </mc:Linear_path>
+   </Course_of_travel>
+   <Removal_boundary>
+    <mc:Linear_profile>
+     <Profile_length>
+      <mc:Numeric_parameter>
+       <Parameter_name>length</Parameter_name>
+       <Its_parameter_value>80</Its_parameter_value>
+       <Its_parameter_unit>mm</Its_parameter_unit>
+      </mc:Numeric_parameter>
+     </Profile_length>
+    </mc:Linear_profile>
+   </Removal_boundary>
+   <Its_boss/>
+  </mc:Planar_face>
+  <mc:Slot id="slot">
+   <Its_id>KEY SLOT</Its_id>
+   <Its_workpiece>
+    <mc:Workpiece ref="part" xsi:nil="true"/>
+   </Its_workpiece>
+   <Its_operations>
+    <ml:Bottom_and_side_rough_milling ref="op.slot" xsi:nil="true"/>
+   </Its_operations>
+   <Feature_placement>
+    <gm:Axis2_placement_3d>
+     <Name>frame</Name>
+     <Location>
+      <gm:Cartesian_point>
+       <Name/>
+       <Coordinates>0 20 -1</Coordinates>
+      </gm:Cartesian_point>
+     </Location>
+    </gm:Axis2_placement_3d>
+   </Feature_placement>
+   <Depth>
+    <gm:Plane>
+     <Name/>
+     <Position>
+      <gm:Axis2_placement_3d>
+       <Name>frame</Name>
+       <Location>
+        <gm:Cartesian_point>
+         <Name/>
+         <Coordinates>0 0 -4</Coordinates>
+        </gm:Cartesian_point>
+       </Location>
+      </gm:Axis2_placement_3d>
+     </Position>
+    </gm:Plane>
+   </Depth>
+   <Course_of_travel>
+    <mc:Linear_path>
+     <Distance>
+      <mc:Toleranced_length_measure>
+       <Theoretical_size>100</Theoretical_size>
+       <Implicit_tolerance>
+        <mc:Plus_minus_value>
+         <Upper_limit>0.05</Upper_limit>
+         <Lower_limit>0.05</Lower_limit>
+         <Significant_digits>2</Significant_digits>
+        </mc:Plus_minus_value>
+       </Implicit_tolerance>
+      </mc:Toleranced_length_measure>
+     </Distance>
+     <Its_direction>
+      <gm:Direction>
+       <Name/>
+       <Direction_ratios>1 0 0</Direction_ratios>
+      </gm:Direction>
+     </Its_direction>
+    </mc:Linear_path>
+   </Course_of_travel>
+   <Swept_shape>
+    <mc:Square_u_profile>
+     <Width>
+      <mc:Toleranced_length_measure>
+       <Theoretical_size>12</Theoretical_size>
+       <Implicit_tolerance>
+        <mc:Plus_minus_value>
+         <Upper_limit>0.02</Upper_limit>
+         <Lower_limit>0.02</Lower_limit>
+         <Significant_digits>2</Significant_digits>
+        </mc:Plus_minus_value>
+       </Implicit_tolerance>
+      </mc:Toleranced_length_measure>
+     </Width>
+     <First_radius>
+      <mc:Toleranced_length_measure>
+       <Theoretical_size>0.2</Theoretical_size>
+       <Implicit_tolerance>
+        <mc:Plus_minus_value>
+         <Upper_limit>0.05</Upper_limit>
+         <Lower_limit>0.05</Lower_limit>
+         <Significant_digits>2</Significant_digits>
+        </mc:Plus_minus_value>
+       </Implicit_tolerance>
+      </mc:Toleranced_length_measure>
+     </First_radius>
+     <First_angle>0</First_angle>
+     <Second_radius>
+      <mc:Toleranced_length_measure>
+       <Theoretical_size>0.2</Theoretical_size>
+       <Implicit_tolerance>
+        <mc:Plus_minus_value>
+         <Upper_limit>0.05</Upper_limit>
+         <Lower_limit>0.05</Lower_limit>
+         <Significant_digits>2</Significant_digits>
+        </mc:Plus_minus_value>
+       </Implicit_tolerance>
+      </mc:Toleranced_length_measure>
+     </Second_radius>
+     <Second_angle>0</Second_angle>
+    </mc:Square_u_profile>
+   </Swept_shape>
+   <End_conditions>
+    <mc:Open_slot_end_type/>
+    <mc:Open_slot_end_type/>
+   </End_conditions>
+  </mc:Slot>
+  <mc:Closed_pocket id="pocket">
+   <Its_id>POCKET A</Its_id>
+   <Its_workpiece>
+    <mc:Workpiece ref="part" xsi:nil="true"/>
+   </Its_workpiece>
+   <Its_operations>
+    <ml:Bottom_and_side_rough_milling ref="op.pocket.r" xsi:nil="true"/>
+    <ml:Bottom_and_side_finish_milling ref="op.pocket.f" xsi:nil="true"/>
+   </Its_operations>
+   <Feature_placement>
+    <gm:Axis2_placement_3d>
+     <Name>frame</Name>
+     <Location>
+      <gm:Cartesian_point>
+       <Name/>
+       <Coordinates>50 55 -1</Coordinates>
+      </gm:Cartesian_point>
+     </Location>
+     <Axis>
+      <gm:Direction>
+       <Name/>
+       <Direction_ratios>0 0 1</Direction_ratios>
+      </gm:Direction>
+     </Axis>
+     <Ref_direction>
+      <gm:Direction>
+       <Name/>
+       <Direction_ratios>0 1 0</Direction_ratios>
+      </gm:Direction>
+     </Ref_direction>
+    </gm:Axis2_placement_3d>
+   </Feature_placement>
+   <Depth>
+    <gm:Plane>
+     <Name/>
+     <Position>
+      <gm:Axis2_placement_3d>
+       <Name>frame</Name>
+       <Location>
+        <gm:Cartesian_point>
+         <Name/>
+         <Coordinates>0 0 -6</Coordinates>
+        </gm:Cartesian_point>
+       </Location>
+      </gm:Axis2_placement_3d>
+     </Position>
+    </gm:Plane>
+   </Depth>
+   <Its_boss/>
+   <Bottom_condition>
+    <mc:Planar_pocket_bottom_condition/>
+   </Bottom_condition>
+   <Orthogonal_radius>
+    <mc:Toleranced_length_measure>
+     <Theoretical_size>6</Theoretical_size>
+     <Implicit_tolerance>
+      <mc:Plus_minus_value>
+       <Upper_limit>0.05</Upper_limit>
+       <Lower_limit>0.05</Lower_limit>
+       <Significant_digits>2</Significant_digits>
+      </mc:Plus_minus_value>
+     </Implicit_tolerance>
+    </mc:Toleranced_length_measure>
+   </Orthogonal_radius>
+   <Feature_boundary>
+    <mc:Rectangular_closed_profile>
+     <Profile_width>
+      <mc:Toleranced_length_measure>
+       <Theoretical_size>24</Theoretical_size>
+       <Implicit_tolerance>
+        <mc:Plus_minus_value>
+         <Upper_limit>0.05</Upper_limit>
+         <Lower_limit>0.05</Lower_limit>
+         <Significant_digits>2</Significant_digits>
+        </mc:Plus_minus_value>
+       </Implicit_tolerance>
+      </mc:Toleranced_length_measure>
+     </Profile_width>
+     <Profile_length>
+      <mc:Toleranced_length_measure>
+       <Theoretical_size>40</Theoretical_size>
+       <Implicit_tolerance>
+        <mc:Plus_minus_value>
+         <Upper_limit>0.05</Upper_limit>
+         <Lower_limit>0.05</Lower_limit>
+         <Significant_digits>2</Significant_digits>
+        </mc:Plus_minus_value>
+       </Implicit_tolerance>
+      </mc:Toleranced_length_measure>
+     </Profile_length>
+    </mc:Rectangular_closed_profile>
+   </Feature_boundary>
+  </mc:Closed_pocket>
+  <mc:Round_hole id="hole">
+   <Its_id>H1</Its_id>
+   <Its_workpiece>
+    <mc:Workpiece ref="part" xsi:nil="true"/>
+   </Its_workpiece>
+   <Its_operations>
+    <ml:Drilling ref="op.hole" xsi:nil="true"/>
+   </Its_operations>
+   <Feature_placement>
+    <gm:Axis2_placement_3d>
+     <Name>frame</Name>
+     <Location>
+      <gm:Cartesian_point>
+       <Name/>
+       <Coordinates>88 68 -1</Coordinates>
+      </gm:Cartesian_point>
+     </Location>
+    </gm:Axis2_placement_3d>
+   </Feature_placement>
+   <Depth>
+    <gm:Plane>
+     <Name/>
+     <Position>
+      <gm:Axis2_placement_3d>
+       <Name>frame</Name>
+       <Location>
+        <gm:Cartesian_point>
+         <Name/>
+         <Coordinates>0 0 -29</Coordinates>
+        </gm:Cartesian_point>
+       </Location>
+      </gm:Axis2_placement_3d>
+     </Position>
+    </gm:Plane>
+   </Depth>
+   <Diameter>
+    <mc:Toleranced_length_measure>
+     <Theoretical_size>8.5</Theoretical_size>
+     <Implicit_tolerance>
+      <mc:Plus_minus_value>
+       <Upper_limit>0.05</Upper_limit>
+       <Lower_limit>0.05</Lower_limit>
+       <Significant_digits>2</Significant_digits>
+      </mc:Plus_minus_value>
+     </Implicit_tolerance>
+    </mc:Toleranced_length_measure>
+   </Diameter>
+   <Bottom_condition>
+    <mc:Through_bottom_condition/>
+   </Bottom_condition>
+  </mc:Round_hole>
+  <ml:Plane_rough_milling id="op.face">
+   <Its_id>rough top face</Its_id>
+   <Its_tool>
+    <mt:Facemill ref="tool.29" xsi:nil="true"/>
+   </Its_tool>
+   <Its_technology>
+    <ml:Milling_technology>
+     <Feedrate_reference>tcp</Feedrate_reference>
+     <Cutspeed>5</Cutspeed>
+     <Feedrate_per_tooth>0.1</Feedrate_per_tooth>
+     <Synchronize_spindle_with_feed>false</Synchronize_spindle_with_feed>
+     <Inhibit_feedrate_override>false</Inhibit_feedrate_override>
+     <Inhibit_spindle_override>false</Inhibit_spindle_override>
+    </ml:Milling_technology>
+   </Its_technology>
+   <Its_machine_functions>
+    <ml:Milling_machine_functions>
+     <Coolant>true</Coolant>
+     <Through_spindle_coolant>false</Through_spindle_coolant>
+     <Axis_clamping/>
+     <Chip_removal>false</Chip_removal>
+     <Other_functions/>
+    </ml:Milling_machine_functions>
+   </Its_machine_functions>
+   <Its_machining_strategy>
+    <ml:Bidirectional>
+     <Overlap>0.3</Overlap>
+    </ml:Bidirectional>
+   </Its_machining_strategy>
+   <Axial_cutting_depth>1</Axial_cutting_depth>
+   <Allowance_bottom>0</Allowance_bottom>
+  </ml:Plane_rough_milling>
+  <ml:Bottom_and_side_rough_milling id="op.slot">
+   <Its_toolpath>
+    <mc:Toolpath_list>
+     <Its_list>
+      <mc:Cutter_location_trajectory>
+       <Its_priority>true</Its_priority>
+       <Its_type>approach</Its_type>
+       <Basiccurve>
+        <gm:Polyline>
+         <Name/>
+         <Points>
+          <gm:Cartesian_point>
+           <Name/>
+           <Coordinates>-10 20 25</Coordinates>
+          </gm:Cartesian_point>
+          <gm:Cartesian_point>
+           <Name/>
+           <Coordinates>-10 20 -5</Coordinates>
+          </gm:Cartesian_point>
+         </Points>
+        </gm:Polyline>
+       </Basiccurve>
+      </mc:Cutter_location_trajectory>
+      <mc:Cutter_location_trajectory>
+       <Its_priority>true</Its_priority>
+       <Its_type>contact</Its_type>
+       <Basiccurve>
+        <gm:Polyline>
+         <Name/>
+         <Points>
+          <gm:Cartesian_point>
+           <Name/>
+           <Coordinates>-10 20 -5</Coordinates>
+          </gm:Cartesian_point>
+          <gm:Cartesian_point>
+           <Name/>
+           <Coordinates>110 20 -5</Coordinates>
+          </gm:Cartesian_point>
+         </Points>
+        </gm:Polyline>
+       </Basiccurve>
+      </mc:Cutter_location_trajectory>
+      <mc:Cutter_location_trajectory>
+       <Its_priority>true</Its_priority>
+       <Its_type>lift</Its_type>
+       <Basiccurve>
+        <gm:Polyline>
+         <Name/>
+         <Points>
+          <gm:Cartesian_point>
+           <Name/>
+           <Coordinates>110 20 -5</Coordinates>
+          </gm:Cartesian_point>
+          <gm:Cartesian_point>
+           <Name/>
+           <Coordinates>110 20 25</Coordinates>
+          </gm:Cartesian_point>
+         </Points>
+        </gm:Polyline>
+       </Basiccurve>
+      </mc:Cutter_location_trajectory>
+     </Its_list>
+    </mc:Toolpath_list>
+   </Its_toolpath>
+   <Its_id>rough slot</Its_id>
+   <Its_tool>
+    <mt:Endmill ref="tool.06" xsi:nil="true"/>
+   </Its_tool>
+   <Its_technology>
+    <ml:Milling_technology>
+     <Feedrate>0.01</Feedrate>
+     <Feedrate_reference>tcp</Feedrate_reference>
+     <Spindle>-50</Spindle>
+     <Synchronize_spindle_with_feed>false</Synchronize_spindle_with_feed>
+     <Inhibit_feedrate_override>false</Inhibit_feedrate_override>
+     <Inhibit_spindle_override>false</Inhibit_spindle_override>
+    </ml:Milling_technology>
+   </Its_technology>
+   <Its_machine_functions>
+    <ml:Milling_machine_functions>
+     <Coolant>true</Coolant>
+     <Through_spindle_coolant>false</Through_spindle_coolant>
+     <Axis_clamping/>
+     <Chip_removal>false</Chip_removal>
+     <Other_functions/>
+    </ml:Milling_machine_functions>
+   </Its_machine_functions>
+   <Axial_cutting_depth>4</Axial_cutting_depth>
+   <Radial_cutting_depth>12</Radial_cutting_depth>
+   <Allowance_side>0</Allowance_side>
+   <Allowance_bottom>0</Allowance_bottom>
+  </ml:Bottom_and_side_rough_milling>
+  <ml:Bottom_and_side_rough_milling id="op.pocket.r">
+   <Its_id>rough pocket</Its_id>
+   <Its_tool>
+    <mt:Endmill ref="tool.06" xsi:nil="true"/>
+   </Its_tool>
+   <Its_technology>
+    <ml:Milling_technology>
+     <Feedrate>0.0125</Feedrate>
+     <Feedrate_reference>tcp</Feedrate_reference>
+     <Spindle>-60</Spindle>
+     <Synchronize_spindle_with_feed>false</Synchronize_spindle_with_feed>
+     <Inhibit_feedrate_override>false</Inhibit_feedrate_override>
+     <Inhibit_spindle_override>false</Inhibit_spindle_override>
+    </ml:Milling_technology>
+   </Its_technology>
+   <Its_machine_functions>
+    <ml:Milling_machine_functions>
+     <Coolant>true</Coolant>
+     <Through_spindle_coolant>false</Through_spindle_coolant>
+     <Axis_clamping/>
+     <Chip_removal>false</Chip_removal>
+     <Other_functions/>
+    </ml:Milling_machine_functions>
+   </Its_machine_functions>
+   <Approach>
+    <ml:Plunge_helix>
+     <Radius>4</Radius>
+     <Angle>3</Angle>
+    </ml:Plunge_helix>
+   </Approach>
+   <Its_machining_strategy>
+    <ml:Contour_parallel>
+     <Overlap>0.4</Overlap>
+     <Rotation_direction>ccw</Rotation_direction>
+     <Cutmode>climb</Cutmode>
+    </ml:Contour_parallel>
+   </Its_machining_strategy>
+   <Axial_cutting_depth>3</Axial_cutting_depth>
+   <Radial_cutting_depth>7.2</Radial_cutting_depth>
+   <Allowance_side>0.2</Allowance_side>
+   <Allowance_bottom>0.1</Allowance_bottom>
+  </ml:Bottom_and_side_rough_milling>
+  <ml:Bottom_and_side_finish_milling id="op.pocket.f">
+   <Its_id>finish pocket</Its_id>
+   <Its_tool>
+    <mt:Endmill ref="tool.06" xsi:nil="true"/>
+   </Its_tool>
+   <Its_technology>
+    <ml:Milling_technology>
+     <Feedrate>0.008</Feedrate>
+     <Feedrate_reference>tcp</Feedrate_reference>
+     <Spindle>-75</Spindle>
+     <Synchronize_spindle_with_feed>false</Synchronize_spindle_with_feed>
+     <Inhibit_feedrate_override>false</Inhibit_feedrate_override>
+     <Inhibit_spindle_override>false</Inhibit_spindle_override>
+    </ml:Milling_technology>
+   </Its_technology>
+   <Its_machine_functions>
+    <ml:Milling_machine_functions>
+     <Coolant>true</Coolant>
+     <Through_spindle_coolant>false</Through_spindle_coolant>
+     <Axis_clamping/>
+     <Chip_removal>false</Chip_removal>
+     <Other_functions/>
+    </ml:Milling_machine_functions>
+   </Its_machine_functions>
+   <Axial_cutting_depth>6</Axial_cutting_depth>
+   <Radial_cutting_depth>0.2</Radial_cutting_depth>
+  </ml:Bottom_and_side_finish_milling>
+  <ml:Drilling id="op.hole">
+   <Its_id>drill H1</Its_id>
+   <Retract_plane>5</Retract_plane>
+   <Its_tool>
+    <mt:Twist_drill ref="tool.11" xsi:nil="true"/>
+   </Its_tool>
+   <Its_technology>
+    <ml:Milling_technology>
+     <Feedrate>0.004</Feedrate>
+     <Feedrate_reference>tcp</Feedrate_reference>
+     <Spindle>-40</Spindle>
+     <Synchronize_spindle_with_feed>false</Synchronize_spindle_with_feed>
+     <Inhibit_feedrate_override>false</Inhibit_feedrate_override>
+     <Inhibit_spindle_override>false</Inhibit_spindle_override>
+    </ml:Milling_technology>
+   </Its_technology>
+   <Its_machine_functions>
+    <ml:Milling_machine_functions>
+     <Coolant>true</Coolant>
+     <Through_spindle_coolant>false</Through_spindle_coolant>
+     <Axis_clamping/>
+     <Chip_removal>false</Chip_removal>
+     <Other_functions/>
+    </ml:Milling_machine_functions>
+   </Its_machine_functions>
+   <Cutting_depth>31.5</Cutting_depth>
+   <Dwell_time_bottom>0.2</Dwell_time_bottom>
+  </ml:Drilling>
+  <mt:Facemill id="tool.29">
+   <Its_id>T29</Its_id>
+   <Its_cutting_edges>
+    <mt:Cutting_component>
+     <Tool_functional_length>130</Tool_functional_length>
+     <Its_material>
+      <mc:Material>
+       <Standard_identifier>ISO 513</Standard_identifier>
+       <Material_identifier>HW-K20</Material_identifier>
+       <Material_property/>
+      </mc:Material>
+     </Its_material>
+    </mt:Cutting_component>
+   </Its_cutting_edges>
+   <Overall_assembly_length>130</Overall_assembly_length>
+   <Effective_cutting_diameter>63</Effective_cutting_diameter>
+   <Maximum_depth_of_cut>4</Maximum_depth_of_cut>
+   <Hand_of_cut>right</Hand_of_cut>
+   <Coolant_through_tool>false</Coolant_through_tool>
+   <Number_of_effective_teeth>5</Number_of_effective_teeth>
+   <Edge_radius>0.8</Edge_radius>
+   <Tool_cutting_edge_angle>45</Tool_cutting_edge_angle>
+  </mt:Facemill>
+  <mt:Endmill id="tool.06">
+   <Its_id>T06</Its_id>
+   <Its_cutting_edges>
+    <mt:Cutting_component>
+     <Tool_functional_length>118.5</Tool_functional_length>
+     <Its_material>
+      <mc:Material>
+       <Standard_identifier>ISO 513</Standard_identifier>
+       <Material_identifier>HW-K20</Material_identifier>
+       <Material_property/>
+      </mc:Material>
+     </Its_material>
+    </mt:Cutting_component>
+   </Its_cutting_edges>
+   <Overall_assembly_length>118.5</Overall_assembly_length>
+   <Effective_cutting_diameter>12</Effective_cutting_diameter>
+   <Maximum_depth_of_cut>26</Maximum_depth_of_cut>
+   <Hand_of_cut>right</Hand_of_cut>
+   <Coolant_through_tool>false</Coolant_through_tool>
+   <Number_of_effective_teeth>3</Number_of_effective_teeth>
+   <Edge_radius>0</Edge_radius>
+   <Tool_cutting_edge_angle>90</Tool_cutting_edge_angle>
+  </mt:Endmill>
+  <mt:Twist_drill id="tool.11">
+   <Its_id>T11</Its_id>
+   <Its_cutting_edges>
+    <mt:Cutting_component>
+     <Tool_functional_length>150</Tool_functional_length>
+     <Its_material>
+      <mc:Material>
+       <Standard_identifier>ISO 513</Standard_identifier>
+       <Material_identifier>HW-K20</Material_identifier>
+       <Material_property/>
+      </mc:Material>
+     </Its_material>
+    </mt:Cutting_component>
+   </Its_cutting_edges>
+   <Overall_assembly_length>150</Overall_assembly_length>
+   <Effective_cutting_diameter>8.5</Effective_cutting_diameter>
+   <Maximum_depth_of_cut>75</Maximum_depth_of_cut>
+   <Hand_of_cut>right</Hand_of_cut>
+   <Coolant_through_tool>false</Coolant_through_tool>
+   <Point_angle>140</Point_angle>
+  </mt:Twist_drill>
+ </ml:uos>
+</p28:iso_10303_28>

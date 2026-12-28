@@ -40,6 +40,7 @@ import DB.database as dbmod
 import tool_assignment as ta
 import tool_inserter as ti
 import tool_xml
+import verify_iso14649_conformance as standard
 from DB.database import Base
 from DB.models import Job, Part, Workingstep, Workplan
 
@@ -170,21 +171,27 @@ def main():
                         "WHERE w.tool_number > 0")).all():
                     ta.save_assignments(conn, job_id, {number: tool_id})
             before, stored = links(), rows(scratch, f"SELECT {', '.join(ti.TOOL_DB_COLUMNS)} FROM tool ORDER BY tool_id")
-            exported = ti.export_tool_master_xml()
+            exported = ti.export_tool_master_xml(fmt="v1")
             tree = etree.fromstring(exported)
-            check(f"{label} {count}개를 내보낸 XML 이 규격에 맞음", len(tree) == count and tool_xml.tool_schema().validate(tree),
+            check(f"{label} {count}개를 내보낸 옛 형식 XML 이 규격에 맞음", len(tree) == count and tool_xml.tool_schema().validate(tree),
                   str(tool_xml.tool_schema().error_log)[:300])
-            result = load(put("내보낸 것.xml", exported))
-            check(f"{label}: 다시 넣어도 CSV · XML 이 바이트까지 같음",
-                  result.ok and ti.export_tool_master_csv() == original and ti.export_tool_master_xml() == exported
-                  and rows(scratch, f"SELECT {', '.join(ti.TOOL_DB_COLUMNS)} FROM tool ORDER BY tool_id") == stored,
-                  str(result.problems[:5]))
+            canonical = ti.export_tool_master_xml()
+            wrong = [p for data in (canonical, standard.without_mdb(canonical)) for look in (standard.express().check, standard.references)
+                     for p in look(etree.fromstring(data)).problems] + standard.xsd(etree.fromstring(standard.without_mdb(canonical))).problems
+            check(f"{label}: ISO 14649-111 표준 형식이 mdb 를 떼어도 표준에 맞음", wrong == [], str(wrong[:3]))
+            for name, data in (("옛 형식", exported), ("표준 형식", canonical)):
+                result = load(put("내보낸 것.xml", data))
+                check(f"{label}: {name}을 다시 넣어도 CSV · XML 이 바이트까지 같음",
+                      result.ok and ti.export_tool_master_csv() == original and ti.export_tool_master_xml() == canonical
+                      and ti.export_tool_master_xml(fmt="v1") == exported
+                      and rows(scratch, f"SELECT {', '.join(ti.TOOL_DB_COLUMNS)} FROM tool ORDER BY tool_id") == stored,
+                      str(result.problems[:5]))
             linked = sum(1 for row in before[0] if any(row[1:])), sum(1 for row in before[1] if any(row[2:]))
             check(f"{label}: 워킹스텝 {linked[0]}개 · Job 지정 {linked[1]}개가 같은 공구에 이어짐", links() == before)
             check(f"{label}: tool_id 가 1번부터 빈 번호 없이 다시 매겨짐",
                   [r[0] for r in rows(scratch, "SELECT tool_id FROM tool ORDER BY tool_id")] == list(range(1, count + 1)))
         with open(os.path.join(vault, "공구 마스터.xml"), "rb") as x, open(os.path.join(vault, "공구 마스터.csv"), "rb") as c:
-            check("보관소에 정본 XML 과 CSV 가 함께 있음", x.read() == exported and c.read() == docs)
+            check("보관소에 정본 XML(표준 형식)과 CSV 가 함께 있음", x.read() == canonical and c.read() == docs)
 
         print("\n[2] 감시 폴더")
         root = etree.fromstring(exported)
@@ -198,9 +205,10 @@ def main():
               f"{result.message} {extended}")
         check("21개 열은 그대로", ti.export_tool_master_csv() == docs)
         state = snapshot(scratch)
-        looks = {"들여쓴 것": ti.export_tool_master_xml(), "한 줄": etree.tostring(root, encoding="UTF-8"),
-                 "12.000 표기": ti.export_tool_master_xml().replace(b"<cutter_diameter>12<", b"<cutter_diameter>12.000<"),
-                 "CRLF": ti.export_tool_master_xml().replace(b"\n", b"\r\n")}
+        old = ti.export_tool_master_xml(fmt="v1")
+        looks = {"표준 형식": ti.export_tool_master_xml(), "들여쓴 것": old, "한 줄": etree.tostring(root, encoding="UTF-8"),
+                 "12.000 표기": old.replace(b"<cutter_diameter>12<", b"<cutter_diameter>12.000<"),
+                 "CRLF": old.replace(b"\n", b"\r\n")}
         results = {label: sync(put("공구 마스터.xml", data)).message for label, data in looks.items()}
         check("모양만 다른 같은 내용의 XML 은 건너뜀", set(results.values()) == {"이미 반영된 내용입니다."}
               and snapshot(scratch) == state, str(results))

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s11="urn:iso10303-28:schema/Date_time_schema" targetNamespace="urn:iso10303-28:schema/Date_time_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 10303-41 date_time_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Date_and_time" type="s11:Date_and_time" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Date_and_time"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Date_component"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s11:Date-group"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Time_component"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s11:Local_time"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Date-group" type="exp:Entity" abstract="true" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Date" type="s11:Date" nillable="true" substitutionGroup="s11:Date-group"/>
+ <xs:complexType name="Date"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Year_component" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Calendar_date" type="s11:Calendar_date" nillable="true" substitutionGroup="s11:Date-group"/>
+ <xs:complexType name="Calendar_date"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Year_component" type="xs:integer"/>
+   <xs:element name="Day_component" type="xs:integer"/>
+   <xs:element name="Month_component" type="xs:integer"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Local_time" type="s11:Local_time" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Local_time"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Hour_component" type="xs:integer"/>
+   <xs:element name="Minute_component" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Second_component" type="xs:double" minOccurs="0"/>
+   <xs:element name="Zone"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s11:Coordinated_universal_time_offset"/></xs:choice></xs:complexType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Coordinated_universal_time_offset" type="s11:Coordinated_universal_time_offset" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Coordinated_universal_time_offset"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Hour_offset" type="xs:integer"/>
+   <xs:element name="Minute_offset" type="xs:integer" minOccurs="0"/>
+   <xs:element name="Sense"><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="ahead"/><xs:enumeration value="exact"/><xs:enumeration value="behind"/></xs:restriction></xs:simpleType></xs:element>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+</xs:schema>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" targetNamespace="urn:oid:1.0.10303.28.2.1.1" elementFormDefault="qualified">
+ <xs:simpleType name="logical"><xs:restriction base="xs:string"><xs:enumeration value="true"/><xs:enumeration value="false"/><xs:enumeration value="unknown"/></xs:restriction></xs:simpleType>
+ <xs:simpleType name="positive"><xs:restriction base="xs:double"><xs:minExclusive value="0"/></xs:restriction></xs:simpleType>
+ <xs:complexType name="Entity"><xs:attribute name="id" type="xs:ID"/><xs:attribute name="ref" type="xs:IDREF"/><xs:attribute name="path" type="xs:NMTOKENS"/><xs:attribute name="pos" type="xs:string"/></xs:complexType>
+ <xs:element name="Entity" type="exp:Entity" abstract="true" nillable="true"/>
+ <xs:complexType name="Unchecked" mixed="true"><xs:complexContent mixed="true"><xs:extension base="exp:Entity"><xs:sequence><xs:any namespace="##any" processContents="skip" minOccurs="0" maxOccurs="unbounded"/></xs:sequence></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="string-wrapper" type="xs:string"/>
+ <xs:complexType name="uos"><xs:sequence><xs:element ref="exp:Entity" minOccurs="0" maxOccurs="unbounded"/></xs:sequence><xs:attribute name="id" type="xs:ID"/><xs:attribute name="express" type="xs:string"/><xs:attribute name="configuration" type="xs:string"/><xs:attribute name="schemaLocation" type="xs:string"/><xs:attribute name="edo" type="xs:anyURI"/><xs:attribute name="defaultLanguage" type="xs:language"/></xs:complexType>
+ <xs:element name="uos" type="exp:uos"/>
+ <xs:element name="header"><xs:complexType><xs:sequence><xs:element name="name" type="xs:string" minOccurs="0"/><xs:element name="time_stamp" type="xs:dateTime" minOccurs="0"/><xs:element name="author" minOccurs="0"/><xs:element name="organization" minOccurs="0"/><xs:element name="preprocessor_version" type="xs:string" minOccurs="0"/><xs:element name="originating_system" type="xs:string" minOccurs="0"/><xs:element name="authorization" type="xs:string" minOccurs="0"/><xs:element name="documentation" type="xs:string" minOccurs="0"/></xs:sequence></xs:complexType></xs:element>
+ <xs:element name="iso_10303_28"><xs:complexType><xs:sequence><xs:element ref="exp:header" minOccurs="0"/><xs:element ref="exp:uos" maxOccurs="unbounded"/></xs:sequence><xs:attribute name="version" type="xs:string"/></xs:complexType></xs:element>
+</xs:schema>

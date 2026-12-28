@@ -27,6 +27,7 @@ with pytest.MonkeyPatch.context() as _patch:      # components.common 은 불러
 
 import tool_inserter as ti
 import tool_xml
+import tool_xml_v2
 import vault_manager
 from streamlit.testing.v1 import AppTest
 from test_tool_master_xml import ASSEMBLY, CSV_NAME, ORIGINAL, XML_NAME, _edit_csv, shop  # noqa: F401  (shop 은 fixture)
@@ -213,9 +214,13 @@ def test_form_shows_only_the_cells_of_each_kind(screen):
     assert len(kinds.options) == len(tool_xml.TAG_TO_TOOL_CLASS) == 31 and kinds.value == "endmill"
     for kind in tool_xml.TAG_TO_TOOL_CLASS:
         screen.do(screen.one("selectbox", "공구 종류 (ISO 14649)").set_value(kind))
-        shown = {label.removesuffix(" *").removesuffix(" (mm)") for label in _form_labels(screen)}
+        labels = _form_labels(screen)
+        own = {label for label in labels if label.endswith(" (표준)")}                # 열이 없는데 표준이 꼭 요구하는 값
+        assert own == {f"{tool_xml_v2.LABELS[name]} (표준)" for name in tool_xml_v2.required_attribute_names(kind)}, kind
+        shown = {label.removesuffix(" *").removesuffix(" (mm)") for label in labels - own}
         defaults = dict(tool_xml.template_cells(kind))
         assert shown == {tool_master.COLUMN_LABELS[column] for column in defaults}, kind
+        assert any("표준 공구로 내보내려면" in c.value for c in screen.at.caption) == (kind in tool_xml_v2.CUTTING_TAGS), kind
         assert screen.one("selectbox", "절삭 방향").value == defaults["hand_of_cut"], kind
         assert screen.one("selectbox", "내부 급유").options == ["모름", "예", "아니오"]
         if defaults.get("number_of_teeth") == "0":                                    # 프로브 · 기준 공구
@@ -242,6 +247,19 @@ def test_form_adds_a_tool(shop, screen):
     assert screen.one("selectbox", "공구 종류 (ISO 14649)").value == "twist_drill"
 
 
+def test_form_adds_a_tool_that_meets_the_standard(shop, screen):
+    """탭은 나사 피치 · 챔퍼 산 수처럼 열이 없는 값까지 있어야 표준 공구다. 화면에서 바로 적을 수 있다."""
+    screen.do(screen.one("selectbox", "공구 종류 (ISO 14649)").set_value("tapping_cutting_tool"))
+    screen.fill(**{"T번호": "T30", "직경 Dc (mm) *": 8.0, "날 수 *": 3, "날장 Lc (mm)": 20.0, "나사 종류 (표준)": "M", "나사 호칭 (표준)": 8.0,
+                   "나사 피치 (표준)": 1.25, "챔퍼 산 수 (표준)": 4})
+    screen.fill(**{"진입각° (표준)": 45.0} if screen.has("number_input", "진입각° (표준)") else {}).click("공구 추가")
+    assert screen.done == ["공구를 추가했습니다: T30."]
+    [spec_xml] = shop.rows("spec_xml")[-1]
+    [own] = tool_xml.extension_records(spec_xml)["standard_attributes"]
+    assert own == {"thread_form_type": "M", "thread_size": "8", "thread_pitch": "1.25", "taper_thread_count": "4"}
+    assert tool_xml.tool_conformance({"spec_xml": spec_xml}).missing == ("overall_assembly_length",)       # 비워 둔 게이지 길이만 남는다
+
+
 def test_form_refuses_an_untouched_form_and_a_taken_number(shop, screen):
     before = shop.everything()
     screen.click("공구 추가")
@@ -262,16 +280,17 @@ def _walk(block):
         yield from _walk(child)
 
 
-def test_filled_template_adds_a_tool_with_its_extensions(shop, screen):
+@pytest.mark.parametrize("fmt", tool_xml.FORMATS)
+def test_filled_template_adds_a_tool_with_its_extensions(shop, screen, fmt):
     screen.do(screen.one("selectbox", "공구 종류 (ISO 14649)").set_value("shouldermill"))
     row = tool_xml.new_tool_row("shouldermill", {"tool_code": "T31", "cutter_diameter": "20", "number_of_teeth": "3"})
     element = etree.fromstring(row["spec_xml"])
     element.extend(etree.fromstring(x) for x in (INSERTS, ASSEMBLY))
     before = shop.everything()
     screen.add_by_xml(tool_xml.export_blank_template_xml("shouldermill"))             # 채우지 않은 템플릿
-    assert screen.bullets[0].startswith("5행 tool_code: 빈 태그입니다") and shop.everything() == before
+    assert "행 Tool_functional_length: " in screen.bullets[0] and "비어 있습니다" in screen.bullets[0] and shop.everything() == before
     assert any(b.label == "shouldermill.xml 빈 템플릿" for b in screen.at.get("download_button"))
-    screen.add_by_xml(etree.tostring(element))
+    screen.add_by_xml(etree.tostring(element) if fmt == "v1" else tool_xml.export_tool_xml({"spec_xml": etree.tostring(element, encoding="unicode")}))
     assert screen.done == ["공구를 추가했습니다: T31."]
     assert shop.with_extensions() == {51: ["cutting_components", "assembly"]}
 
@@ -302,6 +321,20 @@ def test_both_downloads_are_the_current_tool_master(shop, screen, monkeypatch):
     # 내려받은 이름 그대로 감시 폴더 루트에 넣어도 공구 마스터로 알아본다
     assert ti.is_tool_master_file(csv_options["file_name"]) and ti.is_tool_master_file(xml_options["file_name"])
 
+    screen.do(screen.one("selectbox", "XML 형식").set_value("기존 형식 (v3.3.7 까지)"))
+    assert offered["현재 공구 마스터 XML (ISO 14649)"][0] == ti.export_tool_master_xml(fmt="v1")
+
+
+def test_the_standard_part_alone_is_not_a_tool_master(shop, screen, monkeypatch):
+    """확장을 뺀 파일에는 표준을 채운 공구만 있다. 감시 폴더에 넣거나 해도 공구 마스터를 바꾸면 안 된다."""
+    offered = {}
+    monkeypatch.setattr(tool_master.st, "download_button", lambda label, data, **options: offered.update({label: (data, options)}))
+    screen.do(screen.one("selectbox", "XML 형식").set_value("표준만 (mdb 확장 제외)"))
+    data, options = offered["현재 공구 마스터 XML (ISO 14649)"]
+    assert data == ti.export_tool_master_xml(standard_only=True) and b"mdb" not in data
+    assert options["file_name"] == ti.STANDARD_ONLY_FILENAME and not ti.is_tool_master_file(options["file_name"])
+    assert any("다시 올리지 마세요" in c.value for c in screen.at.caption)
+
 
 def test_csv_can_be_downloaded_when_the_xml_cannot(shop, screen):
     """드릴에 코너 R 을 적은 행처럼 XML 로 적을 수 없는 값이 DB 에 있을 때."""
@@ -325,9 +358,12 @@ def test_picked_tool_shows_its_xml_and_extensions(shop, screen, pick):
     shop.extend(7, INSERTS, ASSEMBLY, CUTTING_DATA)
     pick(6)
     screen.do(screen.at)
-    [detail] = screen.at.status                                                      # 아이콘이 있는 expander 를 AppTest 는 status 라 부른다
+    [detail] = [e for e in screen.at.status if e.label.startswith("T07")]            # 아이콘이 있는 expander 를 AppTest 는 status 라 부른다
     assert detail.label == "T07 · SHOULDERMILL · Sandvik Coromant · R390-016A16-11L"
-    assert [c.value for c in detail.code] == [shop.rows("spec_xml")[6][0]] and detail.code[0].language == "xml"
+    stored = shop.rows("spec_xml")[6][0]
+    assert [c.value for c in detail.code] == [tool_xml.export_tool_xml({"spec_xml": stored}).decode().rstrip(), stored]
+    assert {c.language for c in detail.code} == {"xml"}
+    assert any("ISO 14649-111: 빠진 값 — " in c.value or "모두 갖춤" in c.value for c in detail.caption)
     assert [m.value for m in detail.markdown] == ["**인서트**", "**홀더**", "**추천 절삭조건**"]
     assert [t.value.to_dict("records") for t in detail.table] == [
         [{"번호": "INS1", "인서트 형번": "R390-11T308M-PM"}], [{"홀더 형번": "BT40-ER32"}],
@@ -339,14 +375,15 @@ def test_picked_row_follows_the_view(shop, screen, pick):
     pick(0)
     screen.do(screen.one("radio", "보기").set_value("미장착 재고"))
     first = next(xml for code, xml in shop.rows("tool_code", "spec_xml") if code is None)
-    assert [c.value for c in screen.at.code] == [first]
+    assert screen.at.code[1].value == first and len(screen.at.code) == 2
+    assert any(c.value.endswith(tool_xml.tool_conformance({"spec_xml": first}).told) for c in screen.at.caption)
     assert any("적혀 있지 않습니다" in c.value for c in screen.at.caption)
 
 
 def test_picked_row_that_is_gone_shows_nothing(shop, screen, pick):
     pick(49)
     screen.do(screen.at)
-    assert len(screen.at.code) == 1
+    assert len(screen.at.code) == 2
     with shop.engine.begin() as conn:
         conn.execute(text("DELETE FROM tool WHERE tool_id = 50"))
     screen.do(screen.at)
@@ -358,6 +395,26 @@ def test_tool_without_xml_says_so(shop, screen, pick):
     pick(0)
     screen.do(screen.at)
     assert not screen.at.code and any("XML 이 비어 있습니다" in w.value for w in screen.at.warning)
+
+
+def _conformance(screen):
+    [found] = [e for e in screen.at.status if e.label.startswith("ISO 14649-111 표준 충족")]
+    return found
+
+
+def test_which_tools_fall_short_of_the_standard(shop, screen):
+    """모자란 값은 지어내지 않는다. 어느 공구에 무엇이 없는지 화면에서 바로 보여야 채울 수 있다."""
+    mounted = [dict(zip(ti.TOOL_COLUMNS, row)) for row in shop.rows(*ti.TOOL_COLUMNS) if row[0]]
+    specs = {code: xml for code, xml in shop.rows("tool_code", "spec_xml") if code}
+    told = {code: tool_xml.tool_conformance({"spec_xml": xml}) for code, xml in specs.items()}
+    short = {code: verdict.told for code, verdict in told.items() if verdict.status != tool_xml_v2.COMPLETE}
+    box = _conformance(screen)
+    assert box.label == f"ISO 14649-111 표준 충족: 장착 공구 {sum(v.status != 'not_standard' for v in told.values())}개 가운데 {len(mounted) - len(short)}개"
+    table = box.dataframe[0].value
+    assert dict(zip(table["T번호"], table["표준에 모자란 것"])) == short and list(table["T번호"]) == sorted(short)
+    assert "게이지 길이" in short["T01"]
+    shop.update(1, spec_xml=None)
+    assert "이 공구의 XML 이 비어 있습니다" in set(_conformance(screen.do(screen.at)).dataframe[0].value["표준에 모자란 것"])
 
 
 def test_empty_tool_master_can_still_be_filled(shop, screen):

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s13="urn:iso10303-28:schema/Aic_topologically_bounded_surface" xmlns:s7="urn:iso10303-28:schema/Topology_schema" targetNamespace="urn:iso10303-28:schema/Aic_topologically_bounded_surface" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 10303-511 aic_topologically_bounded_surface, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Topology_schema" schemaLocation="topology_schema.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Advanced_face" type="exp:Unchecked" nillable="true" substitutionGroup="s7:Face-group"/>
+</xs:schema>

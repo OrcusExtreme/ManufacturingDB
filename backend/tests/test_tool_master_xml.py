@@ -30,14 +30,17 @@ import restore_from_vault
 import tool_assignment as ta
 import tool_inserter as ti
 import tool_xml
+import vault_layout
 from DB.database import Base
 from DB.models import Job, Part, Tool, Workingstep, Workplan
+from stepnc_binding import MDB_NS
 from xml_safe import canonical_sha256
 
 PROJECT = os.path.dirname(backend_dir)
 TOOL_CSV = os.path.join(PROJECT, "docs", "tool_iso14649.csv")
 CATALOG_SAMPLE = os.path.join(PROJECT, "docs", "schemas", "examples", "tool_catalog_milling_sample.xml")
 XML_NAME, CSV_NAME = "공구 마스터.xml", "공구 마스터.csv"
+MDB = f"{{{MDB_NS}}}"                                       # 표준 형식에서 연구실 값이 들어 있는 이름공간
 ASSEMBLY = "<assembly><holder_type>BT40-ER32</holder_type></assembly>"
 tool = Tool.__table__
 
@@ -152,8 +155,8 @@ def test_xml_file_replaces_the_extensions_too(shop, tmp_path):
                                       5: ["cutting_components"]}
     # XML 에서 지웠으면 DB 에서도 지운다 (CSV 와 달리 승계하지 않는다)
     root = etree.fromstring(ti.export_tool_master_xml())
-    for node in root.findall("endmill/assembly"):
-        node.getparent().remove(node)
+    [node] = [box for box in root.iter(f"{MDB}assembly") if box.getparent().get("tool_class") == "ENDMILL"]
+    node.getparent().remove(node)
     path = tmp_path / "고친 카탈로그.xml"
     path.write_bytes(etree.tostring(root, encoding="UTF-8", xml_declaration=True))
     result = ti.parse_and_insert_tools(str(path))
@@ -162,8 +165,8 @@ def test_xml_file_replaces_the_extensions_too(shop, tmp_path):
 
 
 def test_export_in_natural_order_lists_mounted_tools_first(shop):
-    def codes(data):
-        return [t.findtext("identification/tool_code") for t in etree.fromstring(data)]
+    def codes(data):                                             # 확장의 mdb:tool 이 공구 순서대로 적힌다. 읽을 때도 그 순서다
+        return [row["tool_code"] for row in tool_xml.parse_tool_catalog_xml(data)]
     shop.update(1, tool_code="T30")
     shop.update(40, tool_code="T01", iso14649_class="ENDMILL", cutter_diameter=1, number_of_teeth=2)
     with shop.engine.begin() as conn:
@@ -302,7 +305,7 @@ def test_vault_from_an_older_version_gets_its_xml_with_the_csv_time(shop):
     assert ti.ensure_vault_tool_master_xml() == str(shop.vault / XML_NAME)
     assert (shop.vault / XML_NAME).stat().st_mtime_ns == csv_copy.stat().st_mtime_ns
     made = (shop.vault / XML_NAME).read_bytes()
-    assert made == ti.export_tool_master_xml() and b"<assembly>" in made
+    assert made == ti.export_tool_master_xml() and b"<mdb:assembly>" in made
     assert ti.ensure_vault_tool_master_xml() is None                               # 두 번째부터는 할 일이 없다
 
 
@@ -333,10 +336,12 @@ def test_same_content_is_not_applied_again(shop, capsys):
     assert shop.everything() == before
 
 
-def test_a_file_that_differs_only_in_extensions_is_applied(shop):
+@pytest.mark.parametrize("fmt", tool_xml.FORMATS)
+def test_a_file_that_differs_only_in_extensions_is_applied(shop, fmt):
     """21개 열은 그대로고 홀더만 적은 파일. CSV 바이트만 견주면 '이미 반영됨' 으로 버린다."""
-    root = etree.fromstring(ti.export_tool_master_xml())
-    root[5].append(etree.fromstring(ASSEMBLY))
+    root = etree.fromstring(ti.export_tool_master_xml(fmt=fmt))
+    (list(root.iter(f"{MDB}tool")) if fmt == "v2" else root)[5].append(
+        etree.fromstring(ASSEMBLY.replace("<assembly>", f'<assembly xmlns="{MDB_NS}">') if fmt == "v2" else ASSEMBLY))
     path = shop.put(XML_NAME, etree.tostring(root, encoding="UTF-8"), age=-5)
     result = ti.sync_from_watch_folder(path)
     assert result.ok and result.inserted == 50 and shop.with_extensions() == {6: ["assembly"]}
@@ -359,7 +364,7 @@ def test_a_file_older_than_the_vault_copy_is_not_applied(shop, missing):
     if missing:
         (shop.vault / missing).unlink()
     before = shop.everything()
-    old = etree.fromstring(ti.export_tool_master_xml())
+    old = etree.fromstring(ti.export_tool_master_xml(fmt="v1"))
     del old[10:]
     result = ti.sync_from_watch_folder(shop.put(XML_NAME, etree.tostring(old), age=3600))
     assert not result.ok and "오래된 파일" in result.message and shop.everything() == before
@@ -409,7 +414,7 @@ def test_collector_root_check_ignores_case_and_separators(shop, handler):
 def test_collector_refuses_other_xml_named_like_a_tool_master(shop, handler, capsys):
     handler.handle_file(shop.put(XML_NAME, b"<WorkModel><ToolNumbers/></WorkModel>"))
     handler.handle_file(shop.put("tool_iso14649.xml", "XML 이 아닌 글".encode()))
-    assert handler.applied == handler.parsed == [] and capsys.readouterr().out.count("<tool_catalog> 인 XML 만") == 2
+    assert handler.applied == handler.parsed == [] and capsys.readouterr().out.count("ISO 14649-111 공구 파일이나 옛 형식(<tool_catalog>)의 XML 만") == 2
 
 
 def test_the_sample_catalog_in_the_watch_folder_is_not_a_tool_master(shop, handler):
@@ -455,7 +460,7 @@ def test_startup_scan_survives_a_locked_file(shop, monkeypatch):
         raise PermissionError(13, "다른 프로그램이 파일을 쓰고 있습니다", path)
     shop.put(CSV_NAME, ORIGINAL)
     shop.put(XML_NAME, b"")
-    monkeypatch.setattr(collector, "peek_root_tag", locked)
+    monkeypatch.setattr(vault_layout, "peek_root_tag", locked)
     assert len(list(collector.files_at_startup(str(shop.watch)))) == 2
 
 

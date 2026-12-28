@@ -7,7 +7,7 @@ import streamlit as st
 
 import job_layout
 
-from .common import RAW_DATA_DIR, load_data
+from .common import RAW_DATA_DIR, load_data, records
 from natural_sort import natural_sorted  # noqa: E402  (common 이 backend 를 sys.path 에 올린다)
 from vault_layout import is_xml_kind  # noqa: E402
 
@@ -106,7 +106,7 @@ def _part_cad_files(scoped, plans):
         return []
 
     source_folder = (f"{plans.iloc[0]['project_name']}/{plans.iloc[0]['part_name']}" if scoped.empty
-                     else scoped.iloc[0]['source_folder'] or "")
+                     else records(scoped.head(1))[0]['source_folder'] or "")
     part_dir = _part_folder(source_folder)
     if part_dir:
         cad_dir = os.path.join(part_dir, job_layout.CAD_DIR)
@@ -184,26 +184,35 @@ def _plan_catalog():
 
 
 def _plan_xml_files(plans):
-    """Workplan 의 공정계획 XML 을 [(실제 경로, 압축 내 경로)] 로. 만들지 못한 것은 [까닭] 에 담는다.
+    """Workplan 의 공정계획 XML 을 [(실제 경로, 압축 내 경로)] 로. 만들지 못한 것은 [까닭], 옛 형식으로 바꿔 넣은 것은 [까닭] 에 담는다.
 
     올린 계획은 원본 그대로이고, NC 로 만든 것은 이름에 _generated_from_NC 가 붙는다 (stepnc_xml_parser.export_file).
+    NC 로 만든 것은 표준 형식으로 적는다. 표준이 요구하는 값(공구의 게이지 길이 등)이 모자라면 빼지 않고 옛 형식(_v1)으로 넣는다.
     둘 다 부품의 STEPNC_Plans/ 에 넣는다. ZIP 을 원본 폴더에 그대로 풀어도 계획 폴더에서는 Job 이 생기지 않고, NC 로 만든
     것은 수집기가 계획으로 받지 않는다.
     """
     from DB.database import SessionLocal
     from parsers.stepnc_xml_parser import StepNcPlanError, export_file
 
-    files, problems = [], []
+    files, problems, older = [], [], []
     with SessionLocal() as db:
         for row in plans.to_dict("records"):
+            name = f"{row['program_code']} (ID {row['workplan_id']})"
             try:
                 plan = export_file(db, int(row['workplan_id']))
             except StepNcPlanError as e:
-                problems.append(f"{row['program_code']} (ID {row['workplan_id']}): {' '.join([e.summary, *e.problems])}")
-                continue
+                why = ' '.join([e.summary, *e.problems])
+                try:
+                    if row['plan_source'] == 'STEPNC_XML':
+                        raise
+                    plan = export_file(db, int(row['workplan_id']), fmt="v1")
+                except StepNcPlanError as again:
+                    problems.append(f"{name}: {' '.join([again.summary, *again.problems])}")
+                    continue
+                older.append(f"{name}: {why}")
             files.append((_temp_file(plan.content, plan.file_name),
                           f"{row['project_name']}/{row['part_name']}/{job_layout.STEPNC_DIR}/{plan.file_name}"))
-    return files, problems
+    return files, problems, older
 
 
 def _render_extras(plans, key):
@@ -217,13 +226,16 @@ def _render_extras(plans, key):
 
     def collect():
         chosen = [frame for frame, wanted in ((registered, with_plans), (from_nc, with_generated)) if wanted]
-        files, problems = _plan_xml_files(pd.concat(chosen)) if chosen else ([], [])
+        files, problems, older = _plan_xml_files(pd.concat(chosen)) if chosen else ([], [], [])
         if with_tools:
             from tool_inserter import ToolMasterError, export_tool_master_xml
             try:
                 files.append((_temp_file(export_tool_master_xml(), ".xml"), "공구 마스터.xml"))
             except ToolMasterError as e:
                 problems.append(f"공구 마스터: {' '.join([e.summary, *e.problems])}")
+        if older:
+            st.info("ISO 14649 표준에 꼭 있어야 하는 값이 모자라 기존 형식으로 넣은 것이 있습니다 (이름에 `_v1`).\n\n"
+                    + "\n".join(f"- {p}" for p in older), icon=":material/info:")
         if problems:
             st.warning("XML 로 만들지 못해 뺀 것이 있습니다.\n\n" + "\n".join(f"- {p}" for p in problems), icon=":material/warning:")
         return files
@@ -233,7 +245,7 @@ def _render_extras(plans, key):
 def _collect_files(jobs_df, category=None):
     """선택 범위의 (실제 경로, 압축 내 경로) 목록. category가 None이면 모든 유형을 포함한다."""
     collected = []
-    for _, row in jobs_df.iterrows():
+    for row in records(jobs_df):
         source_folder = row['source_folder'] or f"{row['project_name']}/{row['part_name']}/{row['job_id']}"
         prefix = source_folder.replace("\\", "/").strip("/")
         for abs_path, rel_path in _job_files(row['job_id'], row['source_folder'] or ""):
@@ -406,7 +418,7 @@ def _render_scope_download(scoped, plans, scope_name):
 
 
 def _render_job_download(scoped, scope_name, job_id):
-    job_row = scoped.iloc[0]
+    [job_row] = records(scoped)
 
     if _job_folder(job_row['source_folder']) is None:
         st.warning("이 Job의 원본 폴더가 로컬 디스크에 없습니다. 아래 다운로드는 Vault/DB 아카이브에서 직접 제공되며, "

@@ -85,7 +85,7 @@ def parse_xml(file_path, job_id):
     XML 파일을 파싱하여 DB에 저장하는 모듈
     (ISO14649 Part -> Workplan -> Workingstep 구조 반영)
 
-    Job 폴더의 XML/ 에는 장비 XML(<WorkModel>)과 공정계획 XML(<step_nc_plan>)이 함께 들어온다. 공정계획은
+    Job 폴더의 XML/ 에는 장비 XML(<WorkModel>)과 공정계획 XML(표준 형식 또는 <step_nc_plan>)이 함께 들어온다. 공정계획은
     stepnc_xml_parser 로 넘기고, 여기서는 장비 XML 만 읽는다.
     """
     print(f"  -> [XML Parser] 파일: {os.path.basename(file_path)} / Folder ID: {job_id}")

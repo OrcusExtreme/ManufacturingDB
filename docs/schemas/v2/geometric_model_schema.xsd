@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s6="urn:iso10303-28:schema/Geometric_model_schema" xmlns:s5="urn:iso10303-28:schema/Geometry_schema" targetNamespace="urn:iso10303-28:schema/Geometric_model_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 10303-42 geometric_model_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:import namespace="urn:iso10303-28:schema/Geometry_schema" schemaLocation="geometry_schema.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Block" type="s6:Block" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:complexType name="Block"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis2_placement_3d"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="X" type="exp:positive"/>
+   <xs:element name="Y" type="exp:positive"/>
+   <xs:element name="Z" type="exp:positive"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Right_circular_cylinder" type="s6:Right_circular_cylinder" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:complexType name="Right_circular_cylinder"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+   <xs:element name="Position"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s5:Axis1_placement"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Height" type="exp:positive"/>
+   <xs:element name="Radius" type="exp:positive"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Boolean_result" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Box_domain" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Boxed_half_space" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Brep_2d" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Brep_with_voids" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Circular_area" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Convex_hexahedron" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Csg_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Cyclide_segment_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Eccentric_cone" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Edge_based_wireframe_model" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Ellipsoid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Elliptic_area" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Extruded_area_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Extruded_face_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Face_based_surface_model" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Faceted_brep" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Faceted_primitive" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Geometric_curve_set" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Geometric_set" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Geometric_set_replica" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Half_space_2d" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Half_space_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Manifold_solid_brep" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Polygonal_area" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Primitive_2d" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Rectangle_domain" type="exp:Unchecked" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:element name="Rectangled_half_space" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Rectangular_area" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Rectangular_pyramid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Revolved_area_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Revolved_face_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Right_angular_wedge" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Right_circular_cone" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Sectioned_spine" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Shell_based_surface_model" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Shell_based_wireframe_model" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Solid_model" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Solid_replica" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Sphere" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Surface_curve_swept_area_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Surface_curve_swept_face_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Swept_area_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Swept_disk_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Swept_face_solid" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Tetrahedron" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Torus" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+ <xs:element name="Trimmed_volume" type="exp:Unchecked" nillable="true" substitutionGroup="s5:Geometric_representation_item-group"/>
+</xs:schema>

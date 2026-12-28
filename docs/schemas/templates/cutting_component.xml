@@ -1,24 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<cutting_component schema_version="1.0" domain="UNKNOWN">
-  <identification>
-    <!-- 분류가 없는 재고라 매거진 번호(tool_code)를 가질 수 없다. 모르는 값은 태그를 삭제 -->
-    <manufacturer></manufacturer>
-    <model_code></model_code>
-    <hand_of_cut>RIGHT</hand_of_cut>
-  </identification>
-  <geometry unit="mm" angle_unit="deg">
-    <cutting_edge_length></cutting_edge_length>
-    <corner_radius></corner_radius>     <!-- mm -->
-    <approach_angle></approach_angle>   <!-- deg -->
-  </geometry>
-  <technology>
-    <tool_material></tool_material>
-    <coating_type></coating_type>
-    <coolant_through></coolant_through>   <!-- true / false -->
-  </technology>
-  <shopfloor>
-    <stock_count></stock_count>
-    <gauge_length></gauge_length>
-    <memo></memo>
-  </shopfloor>
-</cutting_component>
+<exp:iso_10303_28 xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:mdb="urn:x-manufacturingdb:iso14649-extension:2" xmlns:m111="urn:iso10303-28:schema/Milling_machine_tool_schema" version="2.0">
+  <exp:header>
+    <exp:name>cutting_component template</exp:name>
+    <exp:preprocessor_version>ManufacturingDB</exp:preprocessor_version>
+    <exp:originating_system>ManufacturingDB</exp:originating_system>
+  </exp:header>
+  <m111:uos id="UOS1" express="urn:iso10303-28:express/Milling_machine_tool_schema">   <!-- ISO 14649-111 에 없는 종류라 표준 쪽에는 적을 것이 없습니다. 아래 mdb:tool 에 적으세요 -->
+  </m111:uos>
+  <mdb:extension schema_version="2.0" kind="tool">
+    <mdb:tool tool_class="CUTTING_COMPONENT" domain="UNKNOWN">   <!-- 모르는 값은 태그째 지우세요 -->
+      <mdb:manufacturer></mdb:manufacturer>   <!-- 제조사 -->
+      <mdb:model_code></mdb:model_code>   <!-- 형번 -->
+      <mdb:hand_of_cut>RIGHT</mdb:hand_of_cut>   <!-- 절삭 방향: RIGHT · LEFT · NEUTRAL -->
+      <mdb:cutting_edge_length></mdb:cutting_edge_length>   <!-- 날장 (mm) -->
+      <mdb:corner_radius></mdb:corner_radius>   <!-- 코너 R (mm) -->
+      <mdb:approach_angle></mdb:approach_angle>   <!-- 진입각 (도) -->
+      <mdb:tool_material></mdb:tool_material>   <!-- 재질 -->
+      <mdb:coating_type></mdb:coating_type>   <!-- 코팅 -->
+      <mdb:coolant_through></mdb:coolant_through>   <!-- 내부 급유: true · false -->
+      <mdb:stock_count></mdb:stock_count>   <!-- 재고 -->
+      <mdb:gauge_length></mdb:gauge_length>   <!-- 게이지 길이 (mm) -->
+      <mdb:memo></mdb:memo>   <!-- 비고 -->
+    </mdb:tool>
+  </mdb:extension>
+</exp:iso_10303_28>

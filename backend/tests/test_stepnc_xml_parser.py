@@ -461,7 +461,7 @@ def problems(data):
 
 @pytest.mark.parametrize("data, words", [
     (changed(attribute(".", "generated_from", "NC")), "generated_from 속성을 지우고"),
-    (changed(_renamed("TOOLPATH_RIGHT")), "지금은 <TOOLPATH_RIGHT>"),
+    (changed(_renamed("TOOLPATH_RIGHT")), "맨 바깥 태그가 <TOOLPATH_RIGHT>"),
     (changed(attribute(".", "process_type", "turning")), "'turning' 인 공정계획은 아직"),
     (SAMPLE.replace(b"<step_nc_plan ", b"<!DOCTYPE a><step_nc_plan "), "DOCTYPE"),
     (b"<step_nc_plan>" + b" " * sp.PLAN_MAX_BYTES, "너무 큽니다"),
@@ -683,6 +683,23 @@ class Shop:
         with self.engine.begin() as conn:
             conn.execute(Tool.__table__.insert().values(**row, **tool_xml.spec_xml_columns(row)))
 
+    def complete_the_tool(self):
+        """T06 에 표준(ISO 14649-111)이 꼭 요구하는 값을 채운다 (시험용 값: 게이지 길이 120.5, 날장 30)."""
+        with self.engine.begin() as conn:
+            row = dict(conn.execute(Tool.__table__.select().where(Tool.__table__.c.tool_code == "T06")).mappings().one())
+            row |= {"gauge_length": 120.5, "cutting_edge_length": 30.0}
+            row |= tool_xml.spec_xml_columns(row, extensions_from=row["spec_xml"])
+            conn.execute(Tool.__table__.update().where(Tool.__table__.c.tool_id == row["tool_id"]).values(**row))
+
+    def ready_for_the_standard(self):
+        """NC 를 표준 형식으로 적을 수 있게 공구의 모자란 값과 부품의 소재 크기를 채운다."""
+        self.complete_the_tool()
+        with self.Session() as db:
+            for part in db.query(Part):
+                job_manager.set_part_stock(db, part.project_code, part.part_name, *STOCK_VALUES)
+                job_manager.resync_part_workingsteps(db, part)
+            db.commit()
+
     def write(self, rel, data):
         path = self.raw.joinpath(*rel.split("/"))
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -857,7 +874,7 @@ def test_a_wrong_file_changes_nothing(shop, capsys):
     capsys.readouterr()
     second_plan = changed(_twice("work_plans/work_plan"))
     for data, words in ((second_plan, "파일 하나에 하나만"), (changed(attribute(".", "generated_from", "NC")), "generated_from"),
-                        (changed(_renamed("TOOLPATH_RIGHT")), "<step_nc_plan> 여야 합니다"), (b"<step_nc_plan>", "문법이 틀렸"),
+                        (changed(_renamed("TOOLPATH_RIGHT")), "받는 형식의 공정계획이 아닙니다"), (b"<step_nc_plan>", "문법이 틀렸"),
                         (changed((FEED, "x")), "숫자가 아닙니다")):
         for rel in (f"{PLANS}/bad.xml", "Synth/Part/7/XML/bad.xml", "Synth/New/STEPNC_Plans/bad.xml"):
             shop.put(rel, data)
@@ -1509,9 +1526,10 @@ def test_installer_does_not_count_plans_as_old_rows(shop):
 # ---------------------------------------------------------------------------
 # 내보내기
 # ---------------------------------------------------------------------------
-def export(shop, workplan_id):
+def export(shop, workplan_id, fmt="v1", **options):
+    """NC Workplan 은 옛 형식(v1)으로 내보낸다. 표준 형식(v2)은 test_stepnc_plan_v2.py 가 본다."""
     with shop.Session() as db:
-        return sp.export_workplan_to_stepnc_xml(db, workplan_id)
+        return sp.export_workplan_to_stepnc_xml(db, workplan_id, fmt, **options)
 
 
 def valid(data):
@@ -1523,7 +1541,7 @@ def valid(data):
 def test_a_plan_is_exported_as_it_came(shop):
     data = pretty(PLAN)
     shop.put(f"{PLANS}/a.xml", data)
-    assert export(shop, shop.ids()[0]) == data
+    assert export(shop, shop.ids()[0]) == export(shop, shop.ids()[0], "v2") == data
 
 
 @pytest.mark.parametrize("stock", [STOCK_VALUES, None], ids=["소재 있음", "소재 없음"])
@@ -1601,30 +1619,36 @@ def test_rows_left_by_older_versions_can_be_exported():
     assert [child.tag for child in root.find("workpiece")] == ["its_id", "coordinate_mode"]    # 다 알지 못하는 소재는 적지 않는다
 
 
-def test_what_cannot_be_exported(shop):
+@pytest.mark.parametrize("fmt", sp.FORMATS)
+def test_what_cannot_be_exported(shop, fmt):
+    shop.complete_the_tool()
     with pytest.raises(sp.StepNcPlanError, match="Workplan 99 이 없습니다"):
-        export(shop, 99)
+        export(shop, 99, fmt)
     shop.put("Synth/Part/1/etc/memo.txt", "x")                                                # NC 가 없는 임시 Workplan
     (empty_id,) = shop.ids("NC")
     with pytest.raises(sp.StepNcPlanError, match="워킹스텝이 없어"):
-        export(shop, empty_id)
+        export(shop, empty_id, fmt)
     with shop.Session() as db:
         db.add(Workingstep(workplan_id=empty_id, step_order=1, tool_number=6, operation_type="세로\x0b탭"))
         db.commit()
-    with pytest.raises(sp.StepNcPlanError, match="XML 로 적을 수 없습니다"):
-        export(shop, empty_id)
+    if fmt == "v1":                                                                           # v2 는 다른 값이 먼저 모자란다
+        with pytest.raises(sp.StepNcPlanError, match="XML 로 적을 수 없습니다"):
+            export(shop, empty_id, fmt)
     with shop.Session() as db:
         db.query(Workingstep).one().operation_type = None
         db.query(Workingstep).one().spindle_speed = -1.0
         db.commit()
     with pytest.raises(sp.StepNcPlanError) as caught:
-        export(shop, empty_id)
-    assert "rot_speed: 0 이상이어야" in caught.value.problems[0]
+        export(shop, empty_id, fmt)
+    if fmt == "v1":
+        assert "rot_speed: 0 이상이어야" in caught.value.problems[0]
+    else:
+        assert "깎는 워킹스텝이 없어" in caught.value.summary                                  # 줄 번호도 경로도 없는 행이다
     shop.put(f"{PLANS}/a.xml", PLAN)
     with shop.engine.begin() as conn:
         conn.execute(text("UPDATE workplan_file_archive SET stepnc_xml_content = NULL"))
     with pytest.raises(sp.StepNcPlanError, match="원문이 DB 에 없습니다"):
-        export(shop, shop.ids()[0])
+        export(shop, shop.ids()[0], fmt)
 
 
 # ---------------------------------------------------------------------------

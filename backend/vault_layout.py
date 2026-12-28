@@ -33,6 +33,7 @@ job_id·workplan_id 는 대리키(surrogate key)라 재구축·수집순서·실
 import os
 
 import job_layout
+from stepnc_binding import document_kind, is_standard_root
 from vault_manager import get_abs_vault_path
 from xml_safe import peek_root_tag
 
@@ -174,9 +175,14 @@ def _sf(job_or_sf):
 
 
 def is_xml_kind(path, kind):
-    """XML 파일의 맨 바깥 태그가 kind 인지. "WorkModel" 은 장비 XML, "step_nc_plan" 은 공정계획이다."""
+    """XML 파일이 그 종류인지. kind 는 옛 형식의 맨 바깥 태그 이름이다: "WorkModel" 은 장비 XML, "step_nc_plan" 은
+    공정계획, "tool_catalog" 는 공구 마스터. 표준 형식(<iso_10303_28>)은 태그가 모두 같아 내용으로 가린다.
+    """
     try:
-        return peek_root_tag(path) == kind
+        tag = peek_root_tag(path)
+        if tag is not None and is_standard_root(tag):
+            return document_kind(path) == {"step_nc_plan": "plan", "tool_catalog": "tools"}.get(kind, "")
+        return tag == kind
     except OSError:
         return False
 

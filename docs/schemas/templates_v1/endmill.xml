@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<endmill schema_version="1.0" domain="MILLING">
+  <identification>
+    <!-- 미장착 재고면 tool_code 태그 삭제 -->
+    <tool_code></tool_code>
+    <manufacturer></manufacturer>
+    <model_code></model_code>
+    <hand_of_cut>RIGHT</hand_of_cut>
+  </identification>
+  <geometry unit="mm" angle_unit="deg">
+    <cutter_diameter></cutter_diameter>   <!-- 장착 시 필수 (mm) -->
+    <shank_diameter></shank_diameter>
+    <cutting_edge_length></cutting_edge_length>
+    <overall_length></overall_length>
+    <usable_length></usable_length>
+    <corner_radius></corner_radius>       <!-- mm, 플랫이면 0 -->
+    <helix_angle></helix_angle>           <!-- deg -->
+    <number_of_teeth></number_of_teeth>   <!-- 장착 시 필수 -->
+  </geometry>
+  <technology>
+    <tool_material></tool_material>
+    <coating_type></coating_type>
+    <coolant_through></coolant_through>   <!-- true / false -->
+  </technology>
+  <shopfloor>
+    <stock_count></stock_count>
+    <gauge_length></gauge_length>
+    <memo></memo>
+  </shopfloor>
+</endmill>

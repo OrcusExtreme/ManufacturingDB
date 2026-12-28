@@ -5,6 +5,7 @@
 """
 import json
 import os
+import shutil
 import sys
 
 import pytest
@@ -243,13 +244,24 @@ def test_register_service_without_admin_rights_is_explained(monkeypatch):
 # ---------------------------------------------------------------------------
 def test_xml_schema_files_are_checked_by_loading_them(tmp_path):
     assert st.check_xml_schemas(PROJECT_ROOT) == []
-    tool, plan = (tmp_path / rel for rel in st.XML_SCHEMA_FILES)
+    tool, *others = (tmp_path / rel for rel in st.XML_SCHEMA_FILES)
     tool.parent.mkdir(parents=True)
     tool.write_text("<xs:schema", encoding="utf-8")
-    broken, missing = st.check_xml_schemas(str(tmp_path))
+    broken, *missing, dictionary = st.check_xml_schemas(str(tmp_path))
     assert broken.startswith("ISO 14649 XML 규격 파일(docs/schemas/iso14649_tool_v1.xsd)을 쓸 수 없습니다: ")
-    assert missing == "ISO 14649 XML 규격 파일이 없습니다: docs/schemas/iso14649_milling_plan_v1.xsd"
-    assert not plan.exists()
+    assert missing == [f"ISO 14649 XML 규격 파일이 없습니다: {rel}" for rel in st.XML_SCHEMA_FILES[1:]]
+    assert dictionary.startswith(f"ISO 14649 표준 사전({st.XML_DICTIONARY_FILE})을 쓸 수 없습니다: ")
+    assert not any(path.exists() for path in others)
+
+
+def test_a_missing_part_of_the_standard_schemas_is_noticed(tmp_path):
+    """v2 의 XSD 는 열다섯 개가 서로 끌어온다. 가운데 하나만 빠져도, 사전이 깨져도 알아챈다."""
+    shutil.copytree(os.path.join(PROJECT_ROOT, "docs", "schemas"), tmp_path / "docs" / "schemas")
+    assert st.check_xml_schemas(str(tmp_path)) == []
+    (tmp_path / "docs" / "schemas" / "v2" / "geometry_schema.xsd").unlink()
+    (tmp_path / st.XML_DICTIONARY_FILE).write_text('{"entities": {}}', encoding="utf-8")
+    schema, dictionary = st.check_xml_schemas(str(tmp_path))
+    assert "docs/schemas/v2/iso14649_milling.xsd" in schema and "엔티티가 하나도 없습니다" in dictionary
 
 
 def test_xml_schemas_without_lxml_are_reported_not_raised(monkeypatch):
@@ -261,7 +273,12 @@ def test_xml_schemas_without_lxml_are_reported_not_raised(monkeypatch):
 def test_schema_files_are_the_ones_the_app_reads():
     sys.path.insert(0, os.path.join(PROJECT_ROOT, "backend"))
     import tool_xml
-    assert os.path.samefile(tool_xml.TOOL_XSD_PATH, os.path.join(PROJECT_ROOT, st.XML_SCHEMA_FILES[0]))
+    import iso14649_schema
+    from parsers.stepnc_xml_parser import PLAN_XSD_PATH
+    read = [tool_xml.TOOL_XSD_PATH, PLAN_XSD_PATH, iso14649_schema.XSD_DIR / iso14649_schema.DRIVER_FILE,
+            iso14649_schema.XSD_DIR / iso14649_schema.EXTENSION_FILE, iso14649_schema.DICTIONARY_FILE]
+    for path, rel in zip(read, (*st.XML_SCHEMA_FILES, st.XML_DICTIONARY_FILE), strict=True):
+        assert os.path.samefile(path, os.path.join(PROJECT_ROOT, rel))
 
 
 def test_lxml_is_in_every_package_list():

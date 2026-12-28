@@ -31,6 +31,7 @@ from DB.database import get_db
 from DB.models import Tool
 from test_pipeline_two_files import NC_TEXT, XML_LATE
 from test_stepnc_xml_parser import FOLDER, PLAN, PLANS, SAMPLE, make_shop
+from stepnc_binding import is_standard_root, read_document
 from xml_safe import canonical_sha256
 
 NC_FOLDER = "Synth/Part/2"
@@ -141,8 +142,10 @@ def test_the_whole_tool_master(shop, monkeypatch):
 def test_blank_templates(shop, name):
     answer = get(f"/tools/templates/{name}")
     assert (answer.status, answer.headers["content-type"]) == (200, "application/xml; charset=utf-8")
-    assert answer.content == tool_xml.export_blank_template_xml(name) and etree.fromstring(answer.content).tag == name
+    assert answer.content == tool_xml.export_blank_template_xml(name) and is_standard_root(etree.fromstring(answer.content).tag)
     assert answer.file_name == f"{name}.xml" and get(f"/tools/templates/{name.upper()}").content == answer.content
+    old = get(f"/tools/templates/{name}?format=v1")
+    assert old.file_name == f"{name}.xml" and etree.fromstring(old.content).tag == name
 
 
 @pytest.mark.parametrize("name", ["hammer", "..%2Fendmill", "tool_catalog"])
@@ -152,12 +155,16 @@ def test_an_unknown_template_is_404(shop, name):
 
 def test_one_tool(shop):
     ids = {t["tool_code"]: t["tool_id"] for t in get("/tools").json["items"]}
-    answer = get(f"/tools/{ids['T10']}/xml")
+    answer = get(f"/tools/{ids['T10']}/xml?format=v1")
     assert (answer.status, answer.headers["content-type"]) == (200, "application/xml; charset=utf-8")
     root = etree.fromstring(answer.content)
     assert root.tag == "twist_drill" and root.findtext("identification/tool_code") == "T10"
     [saved] = [t for t in get("/tools?include_xml=true").json["items"] if t["tool_id"] == ids["T10"]]
     assert canonical_sha256(answer.content) == saved["spec_xml_sha256"] == canonical_sha256(saved["spec_xml"])
+    standard = get(f"/tools/{ids['T10']}/xml")
+    assert (standard.status, standard.headers["content-type"]) == (200, "application/xml; charset=utf-8")
+    assert read_document(standard.content).problems == []
+    assert tool_xml.parse_single_tool_xml(standard.content)["spec_xml_sha256"] == saved["spec_xml_sha256"]       # 같은 공구다
     assert get("/tools/999/xml").status == get("/tools/999").status == 404
     assert get("/tools/abc/xml").status == 422 and "spec_xml" not in get(f"/tools/{ids['T10']}").json
 
@@ -175,7 +182,7 @@ def test_a_tool_whose_xml_is_missing_is_written_from_its_numbers(shop):
     with shop.engine.begin() as conn:
         conn.execute(text("UPDATE tool SET spec_xml = NULL, cutter_diameter = 7.5 WHERE tool_code = 'T06'"))
     answer = get("/tools/1/xml")
-    assert answer.status == 200 and etree.fromstring(answer.content).findtext(".//cutter_diameter") == "7.5"
+    assert answer.status == 200 and str(tool_xml.parse_single_tool_xml(answer.content)["cutter_diameter"]) == "7.5"
     with shop.engine.begin() as conn:                              # 드릴에는 코너 R 을 적을 태그가 없다
         conn.execute(text("UPDATE tool SET spec_xml = NULL, corner_radius = 1 WHERE tool_code = 'T10'"))
     for url in ("/tools/2/xml", "/tools/export/xml"):
@@ -210,14 +217,49 @@ def test_plan_xml_is_the_original(shop):
 
 def test_plan_xml_made_from_nc(shop):
     (nc,) = shop.ids("NC")
-    answer = get(f"/workplans/{nc}/xml")
-    assert (answer.status, answer.headers["x-plan-source"], answer.file_name) == (200, "NC", "O1234_generated_from_NC.xml")
+    answer = get(f"/workplans/{nc}/xml?format=v1")
+    assert (answer.status, answer.headers["x-plan-source"], answer.file_name) == (200, "NC", "O1234_generated_from_NC_v1.xml")
     root = etree.fromstring(answer.content)
     assert root.get("generated_from") == "NC" and sp.plan_schema().validate(root)
     with shop.engine.begin() as conn:
         conn.execute(text("DELETE FROM workingstep WHERE workplan_id = :wp"), {"wp": nc})
     answer = get(f"/workplans/{nc}/xml")
     assert answer.status == 409 and "워킹스텝이 없어" in answer.json["detail"]
+
+
+def test_standard_plan_xml_made_from_nc(shop):
+    """공구에 표준이 요구하는 값이 없으면 지어내지 않고 무엇이 없는지 알린다. 채우면 표준 형식으로 준다."""
+    (nc,) = shop.ids("NC")
+    answer = get(f"/workplans/{nc}/xml")
+    assert answer.status == 409 and "T06: 게이지 길이" in answer.json["detail"]
+    shop.complete_the_tool()
+    answer = get(f"/workplans/{nc}/xml")
+    assert (answer.status, answer.headers["x-plan-source"], answer.file_name) == (200, "NC", "O1234_generated_from_NC.xml")
+    doc = read_document(answer.content)
+    assert doc.problems == [] and doc.generated_from_nc and doc.extension is not None
+    pure = get(f"/workplans/{nc}/xml?standard_only=true")
+    assert (pure.status, pure.file_name) == (200, "O1234_generated_from_NC_standard.xml") and b"mdb" not in pure.content
+    assert read_document(pure.content).problems == [] and read_document(pure.content).generated_from_nc
+
+
+@pytest.mark.parametrize("query", ["format=v3", "standard_only=maybe"])
+def test_an_unknown_choice_is_refused(shop, query):
+    for url in ("/tools/export/xml", "/tools/1/xml", f"/workplans/{shop.ids()[0]}/xml"):
+        assert get(f"{url}?{query}").status == 422, url
+
+
+def test_the_standard_part_alone(shop, monkeypatch):
+    """확장을 뺀 파일. 표준을 채운 공구가 하나도 없으면 빈 파일 대신 무엇이 모자란지 알린다."""
+    monkeypatch.setattr(tool_inserter, "engine", shop.engine)
+    with shop.engine.begin() as conn:
+        conn.execute(text("DELETE FROM tool WHERE tool_code = 'T09'"))
+    refused = get("/tools/export/xml?standard_only=true")
+    assert refused.status == 409 and "T10" in refused.json["detail"] and "선단각" in refused.json["detail"]
+    shop.complete_the_tool()
+    answer = get("/tools/export/xml?standard_only=true")
+    assert answer.status == 200 and answer.file_name == tool_inserter.STANDARD_ONLY_FILENAME and b"mdb" not in answer.content
+    assert [row["tool_code"] for row in tool_xml.parse_tool_catalog_xml(answer.content)] == ["T06"]
+    assert get("/tools/export/xml?standard_only=true&format=v1").status == 409
 
 
 def test_every_reason_is_told(shop, monkeypatch):

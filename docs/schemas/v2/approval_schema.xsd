@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- docs/schemas/iso14649_express_dictionary.json 에서 만든 파일이다. 고치지 말고 backend/iso14649_schema.py 를 다시 돌린다. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:exp="urn:oid:1.0.10303.28.2.1.1" xmlns:s10="urn:iso10303-28:schema/Approval_schema" targetNamespace="urn:iso10303-28:schema/Approval_schema" elementFormDefault="unqualified">
+ <xs:annotation><xs:documentation>ISO 10303-41 approval_schema, ISO 10303-28 기본 바인딩</xs:documentation></xs:annotation>
+ <xs:import namespace="urn:oid:1.0.10303.28.2.1.1" schemaLocation="iso10303_28_common.xsd"/>
+ <xs:element name="uos" type="exp:uos" substitutionGroup="exp:uos"/>
+ <xs:element name="Approval" type="s10:Approval" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Approval"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Status"><xs:complexType><xs:choice minOccurs="1" maxOccurs="1"><xs:element ref="s10:Approval_status"/></xs:choice></xs:complexType></xs:element>
+   <xs:element name="Level" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+ <xs:element name="Approval_status" type="s10:Approval_status" nillable="true" substitutionGroup="exp:Entity"/>
+ <xs:complexType name="Approval_status"><xs:complexContent><xs:extension base="exp:Entity"><xs:all>
+   <xs:element name="Name" type="xs:string"/>
+  </xs:all></xs:extension></xs:complexContent></xs:complexType>
+</xs:schema>

@@ -1,0 +1,2700 @@
+{
+ "about": {
+  "title": "밀링 공구·공정계획 표준 사전",
+  "version": "2.0",
+  "purpose": "docs/schemas/v2 의 XSD, 적합성 검사, 읽기·쓰기가 모두 이 파일 하나에서 나온다. 고친 뒤에는 python backend/iso14649_schema.py --write 로 XSD 를 다시 만든다.",
+  "sources": [
+   "ISO 14649-10:2004, 14649-111:2010 의 공개 미리보기 본문(source 에 조항 번호가 적힌 것)",
+   "STEP Tools 의 AP238 ARM 병합 EXPRESS stepnc_arm_merged.exp (source 가 ARM 인 것). 원본에 ADDED BY 10303-238 로 표시된 것은 뺐고 RELAXED BY 10303-238 은 14649 꼴로 되돌렸다.",
+   "ISO 10303-41·42·43 (e3) EXPRESS"
+  ],
+  "notation": "attributes 는 '이름: [OPTIONAL] [SET|LIST [최소:최대] OF] 형' 이다. unchecked 는 이름만 알고 안쪽은 검사하지 않는 형상 모델 엔티티다.",
+  "limit": "ISO 14649-11 과 14649-10 뒷부분의 본문은 유료라 직접 대조하지 못했다. source 가 ARM 인 정의는 정식 문서와 대조할 때까지 2차 출처다."
+ },
+ "schemas": {
+  "machining_schema": {"standard": "ISO 14649-10:2004", "namespace": "urn:iso10303-28:schema/Machining_schema"},
+  "milling_schema": {"standard": "ISO 14649-11:2004", "namespace": "urn:iso10303-28:schema/Milling_schema"},
+  "milling_machine_tool_schema": {"standard": "ISO 14649-111:2010", "namespace": "urn:iso10303-28:schema/Milling_machine_tool_schema"},
+  "representation_schema": {"standard": "ISO 10303-43", "namespace": "urn:iso10303-28:schema/Representation_schema"},
+  "geometry_schema": {"standard": "ISO 10303-42", "namespace": "urn:iso10303-28:schema/Geometry_schema"},
+  "geometric_model_schema": {"standard": "ISO 10303-42", "namespace": "urn:iso10303-28:schema/Geometric_model_schema"},
+  "topology_schema": {"standard": "ISO 10303-42", "namespace": "urn:iso10303-28:schema/Topology_schema"},
+  "product_property_representation_schema": {"standard": "ISO 10303-41", "namespace": "urn:iso10303-28:schema/Product_property_representation_schema"},
+  "person_organization_schema": {"standard": "ISO 10303-41", "namespace": "urn:iso10303-28:schema/Person_organization_schema"},
+  "approval_schema": {"standard": "ISO 10303-41", "namespace": "urn:iso10303-28:schema/Approval_schema"},
+  "date_time_schema": {"standard": "ISO 10303-41", "namespace": "urn:iso10303-28:schema/Date_time_schema"},
+  "aic_advanced_brep": {"standard": "ISO 10303-514", "namespace": "urn:iso10303-28:schema/Aic_advanced_brep"},
+  "aic_topologically_bounded_surface": {"standard": "ISO 10303-511", "namespace": "urn:iso10303-28:schema/Aic_topologically_bounded_surface"}
+ },
+ "types": {
+  "ahead_or_behind": "ENUMERATION OF (ahead, exact, behind)",
+  "b_spline_curve_form": "ENUMERATION OF (polyline_form, circular_arc, elliptic_arc, parabolic_arc, hyperbolic_arc, unspecified)",
+  "bottom_or_side": "ENUMERATION OF (bottom, side, bottom_and_side)",
+  "bounding_geometry_select": "SELECT (block, right_circular_cylinder, advanced_brep_shape_representation)",
+  "compound_feature_select": "SELECT (machining_feature, transition_feature)",
+  "contact_type": "ENUMERATION OF (side, front)",
+  "curve_with_surface_normal": "SELECT (bounded_pcurve, curve_with_normal_vector)",
+  "cutmode_type": "ENUMERATION OF (climb, conventional)",
+  "fitting_type": "ENUMERATION OF (shaft, hole)",
+  "hand_of_cut_type": "ENUMERATION OF (left, neutral, right)",
+  "identifier": "STRING",
+  "knot_type": "ENUMERATION OF (uniform_knots, quasi_uniform_knots, piecewise_bezier_knots, unspecified)",
+  "label": "STRING",
+  "left_or_right": "ENUMERATION OF (left, right)",
+  "length_measure": "REAL",
+  "material_removal_curve": "SELECT (bounded_curve)",
+  "material_removal_measure": "SELECT (length_measure, material_removal_curve)",
+  "parameter_value": "REAL",
+  "pathmode_type": "ENUMERATION OF (forward, zigzag)",
+  "plane_angle_measure": "REAL",
+  "positive_length_measure": "REAL > 0",
+  "positive_ratio_measure": "REAL > 0",
+  "pressure_measure": "REAL",
+  "profile_select": "SELECT (through_profile_floor, profile_floor)",
+  "restricted_area_select": "SELECT (bounded_surface, bounding_geometry_select)",
+  "rot_direction": "ENUMERATION OF (cw, ccw)",
+  "rot_speed_measure": "REAL",
+  "rvalue": "SELECT (nc_constant, nc_variable)",
+  "shape_tolerance": "REAL",
+  "speed_measure": "REAL",
+  "speed_name": "ENUMERATION OF (rapid)",
+  "stroke_connection_strategy": "ENUMERATION OF (straghtline, straightline, lift_shift_plunge, degouge, loop_back)",
+  "taper_select": "SELECT (diameter_taper, angle_taper)",
+  "text": "STRING",
+  "time_measure": "REAL",
+  "tolerance_select": "SELECT (plus_minus_value, limits_and_fits)",
+  "tool_reference_point": "ENUMERATION OF (tcp, ccp)",
+  "toolpath_speedprofile": "SELECT (toolpath_speed, positive_ratio_measure, speed_name)",
+  "toolpath_type": "ENUMERATION OF (approach, lift, connect, non_contact, contact, trajectory_path)",
+  "transition_code": "ENUMERATION OF (discontinuous, continuous, cont_same_gradient, cont_same_gradient_same_curvature)",
+  "trimming_preference": "ENUMERATION OF (cartesian, parameter, unspecified)",
+  "trimming_select": "SELECT (cartesian_point, parameter_value)",
+  "volume_measure": "REAL"
+ },
+ "entities": {
+  "project": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.3",
+   "attributes": {
+    "its_id": "identifier",
+    "main_workplan": "workplan",
+    "its_workpieces": "SET [0:?] OF workpiece",
+    "its_owner": "OPTIONAL person_and_address",
+    "its_release": "OPTIONAL date_and_time",
+    "its_status": "OPTIONAL approval"
+   },
+   "rules": {"ONE": "한 파일에 project 는 하나뿐이다(ISO 14649-10 4.3)."}
+  },
+  "person_and_address": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.3.1",
+   "attributes": {"its_person": "person", "its_address": "OPTIONAL address"}
+  },
+  "workpiece": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.4.1",
+   "attributes": {
+    "its_id": "identifier",
+    "its_material": "OPTIONAL material",
+    "global_tolerance": "OPTIONAL shape_tolerance",
+    "its_rawpiece": "OPTIONAL workpiece",
+    "its_geometry": "OPTIONAL advanced_brep_shape_representation",
+    "its_bounding_geometry": "OPTIONAL bounding_geometry_select",
+    "clamping_positions": "SET [0:?] OF cartesian_point"
+   },
+   "note": "238 이 고친 곳: its_geometry: OPTIONAL shape_representation;"
+  },
+  "material": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.4.1.1",
+   "attributes": {"standard_identifier": "label", "material_identifier": "label", "material_property": "SET [0:?] OF property_parameter"}
+  },
+  "property_parameter": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.4.1.2",
+   "attributes": {"parameter_name": "label"}
+  },
+  "descriptive_parameter": {
+   "schema": "machining_schema",
+   "supertypes": ["property_parameter"],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.4.1.2.1",
+   "attributes": {"descriptive_string": "text"}
+  },
+  "numeric_parameter": {
+   "schema": "machining_schema",
+   "supertypes": ["property_parameter"],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.4.1.2.2",
+   "attributes": {"its_parameter_value": "parameter_value", "its_parameter_unit": "label"}
+  },
+  "manufacturing_feature": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"its_id": "identifier", "its_workpiece": "workpiece", "its_operations": "SET [0:?] OF machining_operation"}
+  },
+  "region": {
+   "schema": "machining_schema",
+   "supertypes": ["manufacturing_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"feature_placement": "OPTIONAL axis2_placement_3d"}
+  },
+  "region_projection": {
+   "schema": "machining_schema",
+   "supertypes": ["region"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"proj_curve": "bounded_curve", "proj_dir": "direction", "depth": "toleranced_length_measure"}
+  },
+  "region_surface_list": {
+   "schema": "machining_schema",
+   "supertypes": ["region"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"surface_list": "LIST [1:?] OF bounded_surface"}
+  },
+  "topological_region": {
+   "schema": "machining_schema",
+   "supertypes": ["region", "open_shell"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "two5d_manufacturing_feature": {
+   "schema": "machining_schema",
+   "supertypes": ["manufacturing_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"feature_placement": "axis2_placement_3d"}
+  },
+  "machining_feature": {
+   "schema": "machining_schema",
+   "supertypes": ["two5d_manufacturing_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"depth": "elementary_surface"}
+  },
+  "planar_face": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "course_of_travel": "linear_path",
+    "removal_boundary": "linear_profile",
+    "face_boundary": "OPTIONAL closed_profile",
+    "its_boss": "SET [0:?] OF boss"
+   }
+  },
+  "pocket": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {
+    "its_boss": "SET [0:?] OF boss",
+    "slope": "OPTIONAL plane_angle_measure",
+    "bottom_condition": "pocket_bottom_condition",
+    "planar_radius": "OPTIONAL toleranced_length_measure",
+    "orthogonal_radius": "OPTIONAL toleranced_length_measure"
+   }
+  },
+  "closed_pocket": {
+   "schema": "machining_schema",
+   "supertypes": ["pocket"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"feature_boundary": "closed_profile"}
+  },
+  "open_pocket": {
+   "schema": "machining_schema",
+   "supertypes": ["pocket"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"open_boundary": "open_profile", "wall_boundary": "OPTIONAL open_profile"}
+  },
+  "pocket_bottom_condition": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "through_pocket_bottom_condition": {
+   "schema": "machining_schema",
+   "supertypes": ["pocket_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "planar_pocket_bottom_condition": {
+   "schema": "machining_schema",
+   "supertypes": ["pocket_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "radiused_pocket_bottom_condition": {
+   "schema": "machining_schema",
+   "supertypes": ["pocket_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"floor_radius_center": "cartesian_point", "floor_radius": "toleranced_length_measure"}
+  },
+  "general_pocket_bottom_condition": {
+   "schema": "machining_schema",
+   "supertypes": ["pocket_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"shape": "region"},
+   "rules": {"WR1": "바닥 형상으로 쓴 region 에는 작업(its_operations)이 없어야 한다."}
+  },
+  "slot": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"course_of_travel": "travel_path", "swept_shape": "open_profile", "end_conditions": "LIST [0:2] OF slot_end_type"},
+   "rules": {"WR1": "loop_slot_end_type 은 혼자만 쓴다."}
+  },
+  "slot_end_type": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "woodruff_slot_end_type": {
+   "schema": "machining_schema",
+   "supertypes": ["slot_end_type"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"radius": "toleranced_length_measure"}
+  },
+  "radiused_slot_end_type": {
+   "schema": "machining_schema",
+   "supertypes": ["slot_end_type"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "flat_slot_end_type": {
+   "schema": "machining_schema",
+   "supertypes": ["slot_end_type"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"corner_radius1": "toleranced_length_measure", "corner_radius2": "toleranced_length_measure"}
+  },
+  "loop_slot_end_type": {
+   "schema": "machining_schema",
+   "supertypes": ["slot_end_type"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "open_slot_end_type": {
+   "schema": "machining_schema",
+   "supertypes": ["slot_end_type"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "step": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"open_boundary": "linear_path", "wall_boundary": "OPTIONAL vee_profile", "its_boss": "SET [0:?] OF boss"}
+  },
+  "profile_feature": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"profile_swept_shape": "linear_path"}
+  },
+  "general_outside_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["profile_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"feature_boundary": "profile"}
+  },
+  "shape_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["profile_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"floor_condition": "profile_select", "removal_direction": "direction"}
+  },
+  "through_profile_floor": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "profile_floor": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"floor_radius": "OPTIONAL numeric_parameter", "start_or_end": "BOOLEAN"}
+  },
+  "general_profile_floor": {
+   "schema": "machining_schema",
+   "supertypes": ["profile_floor"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"floor": "face"}
+  },
+  "planar_profile_floor": {
+   "schema": "machining_schema",
+   "supertypes": ["profile_floor"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"floor": "plane"}
+  },
+  "general_shape_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["shape_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"profile_boundary": "profile"}
+  },
+  "partial_circular_shape_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["shape_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"open_boundary": "partial_circular_profile"}
+  },
+  "circular_closed_shape_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["shape_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"closed_boundary": "circular_closed_profile"}
+  },
+  "rectangular_open_shape_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["shape_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"open_boundary": "square_u_profile"}
+  },
+  "rectangular_closed_shape_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["shape_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"closed_boundary": "rectangular_closed_profile"}
+  },
+  "round_hole": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"diameter": "toleranced_length_measure", "change_in_diameter": "OPTIONAL taper_select", "bottom_condition": "hole_bottom_condition"}
+  },
+  "diameter_taper": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"final_diameter": "toleranced_length_measure"}
+  },
+  "angle_taper": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"angle": "plane_angle_measure"}
+  },
+  "hole_bottom_condition": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "through_bottom_condition": {
+   "schema": "machining_schema",
+   "supertypes": ["hole_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "blind_bottom_condition": {
+   "schema": "machining_schema",
+   "supertypes": ["hole_bottom_condition"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "flat_hole_bottom": {
+   "schema": "machining_schema",
+   "supertypes": ["blind_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "flat_with_radius_hole_bottom": {
+   "schema": "machining_schema",
+   "supertypes": ["blind_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"corner_radius": "toleranced_length_measure"}
+  },
+  "spherical_hole_bottom": {
+   "schema": "machining_schema",
+   "supertypes": ["blind_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"radius": "toleranced_length_measure"}
+  },
+  "conical_hole_bottom": {
+   "schema": "machining_schema",
+   "supertypes": ["blind_bottom_condition"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"tip_angle": "plane_angle_measure", "tip_radius": "OPTIONAL toleranced_length_measure"}
+  },
+  "toolpath_feature": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "boss": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_boundary": "closed_profile", "slope": "OPTIONAL plane_angle_measure"}
+  },
+  "spherical_cap": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"internal_angle": "numeric_parameter", "radius": "numeric_parameter"}
+  },
+  "rounded_end": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"course_of_travel": "linear_path", "partial_circular_boundary": "partial_circular_profile"}
+  },
+  "compound_feature": {
+   "schema": "machining_schema",
+   "supertypes": ["two5d_manufacturing_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"elements": "SET [2:?] OF compound_feature_select"},
+   "rules": {"WR1": "묶인 형상에는 작업(its_operations)이 없어야 한다."}
+  },
+  "counterbore_hole": {
+   "schema": "machining_schema",
+   "supertypes": ["compound_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {},
+   "rules": {"WR1": "요소는 지름이 서로 다른 round_hole 두 개다."}
+  },
+  "countersunk_hole": {
+   "schema": "machining_schema",
+   "supertypes": ["compound_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {},
+   "rules": {"WR1": "요소는 지름이 서로 다른 round_hole 두 개다."}
+  },
+  "replicate_feature": {
+   "schema": "machining_schema",
+   "supertypes": ["two5d_manufacturing_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"replicate_base_feature": "two5d_manufacturing_feature"}
+  },
+  "circular_pattern": {
+   "schema": "machining_schema",
+   "supertypes": ["replicate_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "angle_increment": "plane_angle_measure",
+    "number_of_feature": "INTEGER",
+    "relocated_base_feature": "SET [0:?] OF circular_offset",
+    "missing_base_feature": "SET [0:?] OF circular_omit",
+    "base_feature_diameter": "OPTIONAL toleranced_length_measure",
+    "base_feature_rotation": "plane_angle_measure"
+   }
+  },
+  "circular_offset": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"angular_offset": "plane_angle_measure", "index": "INTEGER"}
+  },
+  "circular_omit": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"index": "INTEGER"}
+  },
+  "rectangular_pattern": {
+   "schema": "machining_schema",
+   "supertypes": ["replicate_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "spacing": "toleranced_length_measure",
+    "its_direction": "direction",
+    "number_of_rows": "OPTIONAL INTEGER",
+    "number_of_columns": "INTEGER",
+    "row_spacing": "OPTIONAL toleranced_length_measure",
+    "row_layout_direction": "OPTIONAL direction",
+    "relocated_base_feature": "SET [0:?] OF rectangular_offset",
+    "missing_base_feature": "SET [0:?] OF rectangular_omit"
+   },
+   "rules": {"WR1": "number_of_rows 가 1보다 크고 row_spacing 과 row_layout_direction 이 있어야 한다."}
+  },
+  "rectangular_offset": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"offset_direction": "direction", "offset_distance": "length_measure", "row_index": "INTEGER", "column_index": "INTEGER"}
+  },
+  "rectangular_omit": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"row_index": "INTEGER", "column_index": "INTEGER"}
+  },
+  "general_pattern": {
+   "schema": "machining_schema",
+   "supertypes": ["replicate_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"replicate_locations": "LIST [2:?] OF axis2_placement_3d"}
+  },
+  "transition_feature": {
+   "schema": "machining_schema",
+   "supertypes": ["manufacturing_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"first_feature": "machining_feature", "second_feature": "machining_feature"},
+   "note": "238 이 고친 곳: first_feature: OPTIONAL machining_feature;; second_feature: OPTIONAL machining_feature;"
+  },
+  "chamfer": {
+   "schema": "machining_schema",
+   "supertypes": ["transition_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"angle_to_plane": "plane_angle_measure", "first_offset_amount": "toleranced_length_measure"}
+  },
+  "edge_round": {
+   "schema": "machining_schema",
+   "supertypes": ["transition_feature"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "radius": "toleranced_length_measure",
+    "first_offset_amount": "OPTIONAL toleranced_length_measure",
+    "second_offset_amount": "OPTIONAL toleranced_length_measure"
+   }
+  },
+  "thread": {
+   "schema": "machining_schema",
+   "supertypes": ["machining_feature"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {
+    "partial_profile": "partial_area_definition",
+    "applied_shape": "SET [1:?] OF machining_feature",
+    "inner_or_outer_thread": "BOOLEAN",
+    "qualifier": "OPTIONAL descriptive_parameter",
+    "fit_class": "descriptive_parameter",
+    "form": "descriptive_parameter",
+    "major_diameter": "length_measure",
+    "number_of_threads": "numeric_parameter",
+    "thread_hand": "descriptive_parameter"
+   },
+   "rules": {"WR1": "applied_shape 에는 round_hole·circular_closed_shape_profile·boss 만 쓴다."}
+  },
+  "partial_area_definition": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"effective_length": "length_measure", "placement": "axis2_placement_3d", "maximum_length": "OPTIONAL length_measure"}
+  },
+  "catalogue_thread": {
+   "schema": "machining_schema",
+   "supertypes": ["thread"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"documentation": "specification"}
+  },
+  "specification": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "constraint": "SET [0:?] OF specification_usage_constraint",
+    "specification_id": "text",
+    "specification_description": "OPTIONAL text",
+    "specification_class": "OPTIONAL text"
+   }
+  },
+  "specification_usage_constraint": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"element": "text", "class_id": "text"}
+  },
+  "defined_thread": {
+   "schema": "machining_schema",
+   "supertypes": ["thread"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"pitch_diameter": "length_measure", "minor_diameter": "OPTIONAL length_measure", "crest": "OPTIONAL length_measure"}
+  },
+  "profile": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"placement": "OPTIONAL axis2_placement_3d"}
+  },
+  "open_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["profile"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "linear_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["open_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"profile_length": "numeric_parameter"}
+  },
+  "square_u_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["open_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "width": "toleranced_length_measure",
+    "first_radius": "toleranced_length_measure",
+    "first_angle": "plane_angle_measure",
+    "second_radius": "toleranced_length_measure",
+    "second_angle": "plane_angle_measure"
+   }
+  },
+  "rounded_u_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["open_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"width": "toleranced_length_measure"}
+  },
+  "tee_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["open_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "first_angle": "plane_angle_measure",
+    "second_angle": "plane_angle_measure",
+    "cross_bar_width": "toleranced_length_measure",
+    "cross_bar_depth": "toleranced_length_measure",
+    "radius": "toleranced_length_measure",
+    "width": "toleranced_length_measure",
+    "first_offset": "toleranced_length_measure",
+    "second_offset": "toleranced_length_measure"
+   }
+  },
+  "vee_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["open_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"profile_radius": "toleranced_length_measure", "profile_angle": "plane_angle_measure", "tilt_angle": "plane_angle_measure"}
+  },
+  "partial_circular_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["open_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"radius": "toleranced_length_measure", "sweep_angle": "plane_angle_measure"}
+  },
+  "general_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["open_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_profile": "bounded_curve"},
+   "note": "238 이 고친 곳: its_profile: path_shape_item;"
+  },
+  "closed_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["profile"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "rectangular_closed_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["closed_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"profile_width": "toleranced_length_measure", "profile_length": "toleranced_length_measure"}
+  },
+  "circular_closed_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["closed_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"diameter": "toleranced_length_measure"}
+  },
+  "ngon_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["closed_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"diameter": "toleranced_length_measure", "number_of_sides": "INTEGER", "circumscribed_or_across_flats": "BOOLEAN"}
+  },
+  "general_closed_profile": {
+   "schema": "machining_schema",
+   "supertypes": ["closed_profile"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"closed_profile_shape": "bounded_curve"},
+   "note": "238 이 고친 곳: closed_profile_shape: path_shape_item;"
+  },
+  "travel_path": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"placement": "OPTIONAL axis2_placement_3d"}
+  },
+  "general_path": {
+   "schema": "machining_schema",
+   "supertypes": ["travel_path"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"swept_path": "bounded_curve"},
+   "note": "238 이 고친 곳: swept_path: path_shape_item;"
+  },
+  "linear_path": {
+   "schema": "machining_schema",
+   "supertypes": ["travel_path"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"distance": "toleranced_length_measure", "its_direction": "direction"}
+  },
+  "circular_path": {
+   "schema": "machining_schema",
+   "supertypes": ["travel_path"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"radius": "toleranced_length_measure"}
+  },
+  "complete_circular_path": {
+   "schema": "machining_schema",
+   "supertypes": ["circular_path"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "partial_circular_path": {
+   "schema": "machining_schema",
+   "supertypes": ["circular_path"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"sweep_angle": "plane_angle_measure"}
+  },
+  "surface_texture_parameter": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "its_value": "parameter_value",
+    "parameter_name": "label",
+    "measuring_method": "identifier",
+    "parameter_index": "OPTIONAL identifier",
+    "applied_surfaces": "SET [1:?] OF machined_surface"
+   }
+  },
+  "machined_surface": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_machining_feature": "machining_feature", "surface_element": "bottom_or_side"}
+  },
+  "executable": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"its_id": "identifier"}
+  },
+  "workingstep": {
+   "schema": "machining_schema",
+   "supertypes": ["executable"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"its_secplane": "elementary_surface"}
+  },
+  "machining_workingstep": {
+   "schema": "machining_schema",
+   "supertypes": ["workingstep"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_feature": "manufacturing_feature", "its_operation": "machining_operation", "its_effect": "OPTIONAL in_process_geometry"}
+  },
+  "in_process_geometry": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"as_is": "OPTIONAL shape_representation", "to_be": "OPTIONAL shape_representation", "removal": "OPTIONAL shape_representation"},
+   "note": "238 이 고친 곳: as_is: OPTIONAL shape_representation;; to_be: OPTIONAL shape_representation;; removal: OPTIONAL shape_representation;",
+   "rules": {"WR1": "as_is·to_be·removal 가운데 하나는 있어야 한다."}
+  },
+  "rapid_movement": {
+   "schema": "machining_schema",
+   "supertypes": ["workingstep", "operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "return_home": {
+   "schema": "machining_schema",
+   "supertypes": ["rapid_movement"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "touch_probing": {
+   "schema": "machining_schema",
+   "supertypes": ["workingstep", "operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"measured_offset": "nc_variable"}
+  },
+  "workpiece_probing": {
+   "schema": "machining_schema",
+   "supertypes": ["touch_probing"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "start_position": "axis2_placement_3d",
+    "its_workpiece": "workpiece",
+    "its_direction": "direction",
+    "expected_value": "toleranced_length_measure",
+    "its_probe": "touch_probe"
+   }
+  },
+  "workpiece_complete_probing": {
+   "schema": "machining_schema",
+   "supertypes": ["touch_probing"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_workpiece": "workpiece", "probing_distance": "toleranced_length_measure", "its_probe": "touch_probe", "computed_offset": "offset_vector"}
+  },
+  "touch_probe": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_id": "identifier"}
+  },
+  "offset_vector": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"translate": "LIST [3:3] OF nc_variable", "rotate": "OPTIONAL LIST [3:3] OF nc_variable"},
+   "rules": {"WR1": "translate·rotate 의 변수에는 initial_value 가 있어야 한다."}
+  },
+  "tool_probing": {
+   "schema": "machining_schema",
+   "supertypes": ["touch_probing"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"offset": "cartesian_point", "max_wear": "length_measure", "its_tool": "machining_tool"}
+  },
+  "machining_tool": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"its_id": "label"}
+  },
+  "tool_length_probing": {
+   "schema": "machining_schema",
+   "supertypes": ["tool_probing"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "tool_radius_probing": {
+   "schema": "machining_schema",
+   "supertypes": ["tool_probing"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "nc_function": {
+   "schema": "machining_schema",
+   "supertypes": ["executable"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "display_message": {
+   "schema": "machining_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_text": "text"}
+  },
+  "optional_stop": {
+   "schema": "machining_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "program_stop": {
+   "schema": "machining_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "set_mark": {
+   "schema": "machining_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "wait_for_mark": {
+   "schema": "machining_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_channel": "channel"}
+  },
+  "program_structure": {
+   "schema": "machining_schema",
+   "supertypes": ["executable"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "workplan": {
+   "schema": "machining_schema",
+   "supertypes": ["program_structure"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "its_elements": "LIST [0:?] OF executable",
+    "its_channel": "OPTIONAL channel",
+    "its_setup": "OPTIONAL setup",
+    "its_effect": "OPTIONAL in_process_geometry"
+   },
+   "rules": {"WR1": "workplan 은 자기 자신을 요소로 갖지 않는다."}
+  },
+  "channel": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_id": "identifier"}
+  },
+  "setup": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "its_id": "identifier",
+    "its_origin": "OPTIONAL axis2_placement_3d",
+    "its_secplane": "elementary_surface",
+    "its_workpiece_setup": "LIST [0:?] OF workpiece_setup"
+   }
+  },
+  "workpiece_setup": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "its_workpiece": "workpiece",
+    "its_origin": "axis2_placement_3d",
+    "its_offset": "OPTIONAL offset_vector",
+    "its_restricted_area": "OPTIONAL restricted_area_select",
+    "its_instructions": "LIST [0:?] OF setup_instruction"
+   }
+  },
+  "setup_instruction": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"description": "OPTIONAL text", "external_document": "OPTIONAL identifier"},
+   "rules": {"WR1": "description 과 external_document 가운데 하나는 있어야 한다."}
+  },
+  "parallel": {
+   "schema": "machining_schema",
+   "supertypes": ["program_structure"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"branches": "SET [2:?] OF executable"}
+  },
+  "non_sequential": {
+   "schema": "machining_schema",
+   "supertypes": ["program_structure"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_elements": "SET [2:?] OF executable"}
+  },
+  "selective": {
+   "schema": "machining_schema",
+   "supertypes": ["program_structure"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_elements": "SET [2:?] OF executable"}
+  },
+  "if_statement": {
+   "schema": "machining_schema",
+   "supertypes": ["program_structure"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"condition": "boolean_expression", "true_branch": "executable", "false_branch": "OPTIONAL executable"}
+  },
+  "while_statement": {
+   "schema": "machining_schema",
+   "supertypes": ["program_structure"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"condition": "boolean_expression", "body": "executable"}
+  },
+  "assignment": {
+   "schema": "machining_schema",
+   "supertypes": ["program_structure"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_lvalue": "nc_variable", "its_rvalue": "rvalue"}
+  },
+  "nc_variable": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_name": "label", "initial_value": "OPTIONAL NUMBER"}
+  },
+  "nc_constant": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_name": "label", "its_value": "OPTIONAL NUMBER"}
+  },
+  "boolean_expression": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "unary_boolean_expression": {
+   "schema": "machining_schema",
+   "supertypes": ["boolean_expression"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"operand": "boolean_expression"}
+  },
+  "not_expression": {
+   "schema": "machining_schema",
+   "supertypes": ["unary_boolean_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "binary_boolean_expression": {
+   "schema": "machining_schema",
+   "supertypes": ["boolean_expression"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"operand1": "boolean_expression", "operand2": "boolean_expression"}
+  },
+  "xor_expression": {
+   "schema": "machining_schema",
+   "supertypes": ["binary_boolean_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "multiple_arity_boolean_expression": {
+   "schema": "machining_schema",
+   "supertypes": ["boolean_expression"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"operands": "LIST [2:?] OF boolean_expression"}
+  },
+  "and_expression": {
+   "schema": "machining_schema",
+   "supertypes": ["multiple_arity_boolean_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "or_expression": {
+   "schema": "machining_schema",
+   "supertypes": ["multiple_arity_boolean_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "comparison_expression": {
+   "schema": "machining_schema",
+   "supertypes": ["boolean_expression"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"operand1": "nc_variable", "operand2": "rvalue"}
+  },
+  "comparison_equal": {
+   "schema": "machining_schema",
+   "supertypes": ["comparison_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "comparison_not_equal": {
+   "schema": "machining_schema",
+   "supertypes": ["comparison_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "comparison_greater": {
+   "schema": "machining_schema",
+   "supertypes": ["comparison_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "comparison_greater_equal": {
+   "schema": "machining_schema",
+   "supertypes": ["comparison_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "comparison_less": {
+   "schema": "machining_schema",
+   "supertypes": ["comparison_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "comparison_less_equal": {
+   "schema": "machining_schema",
+   "supertypes": ["comparison_expression"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "operation": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"its_toolpath": "OPTIONAL toolpath_list", "its_tool_direction": "OPTIONAL tool_direction"}
+  },
+  "toolpath_list": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_list": "LIST [1:?] OF toolpath"}
+  },
+  "tool_direction": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "two_axes": {
+   "schema": "machining_schema",
+   "supertypes": ["tool_direction"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "three_axes": {
+   "schema": "machining_schema",
+   "supertypes": ["tool_direction"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "machining_operation": {
+   "schema": "machining_schema",
+   "supertypes": ["operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {
+    "its_id": "identifier",
+    "retract_plane": "OPTIONAL length_measure",
+    "start_point": "OPTIONAL cartesian_point",
+    "its_tool": "machining_tool",
+    "its_technology": "technology",
+    "its_machine_functions": "machine_functions"
+   }
+  },
+  "technology": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"feedrate": "OPTIONAL speed_measure", "feedrate_reference": "tool_reference_point"}
+  },
+  "machine_functions": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "toolpath": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {
+    "its_priority": "BOOLEAN",
+    "its_type": "toolpath_type",
+    "its_speed": "OPTIONAL toolpath_speedprofile",
+    "its_technology": "OPTIONAL technology",
+    "its_machine_functions": "OPTIONAL machine_functions"
+   }
+  },
+  "toolpath_speed": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"speed": "bounded_curve"},
+   "note": "238 이 고친 곳: speed: bounded_curve;"
+  },
+  "feedstop": {
+   "schema": "machining_schema",
+   "supertypes": ["toolpath"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"dwell": "time_measure"}
+  },
+  "trajectory": {
+   "schema": "machining_schema",
+   "supertypes": ["toolpath"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {
+    "its_direction": "OPTIONAL BOOLEAN",
+    "its_material_removal_depth": "OPTIONAL material_removal_measure",
+    "its_material_removal_overcut": "OPTIONAL material_removal_measure",
+    "its_material_removal_total_volume": "OPTIONAL volume_measure"
+   }
+  },
+  "cutter_location_trajectory": {
+   "schema": "machining_schema",
+   "supertypes": ["trajectory"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"basiccurve": "bounded_curve", "its_toolaxis": "OPTIONAL bounded_curve", "surface_normal": "OPTIONAL bounded_curve"}
+  },
+  "cutter_contact_trajectory": {
+   "schema": "machining_schema",
+   "supertypes": ["trajectory"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"basiccurve": "curve_with_surface_normal", "its_toolaxis": "OPTIONAL bounded_curve", "its_contact_type": "OPTIONAL contact_type"}
+  },
+  "curve_with_normal_vector": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"basiccurve": "bounded_curve", "surface_normal": "bounded_curve"}
+  },
+  "axis_trajectory": {
+   "schema": "machining_schema",
+   "supertypes": ["trajectory"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"axis_list": "LIST [1:?] OF identifier", "commands": "LIST [1:?] OF bounded_curve"}
+  },
+  "parameterised_path": {
+   "schema": "machining_schema",
+   "supertypes": ["toolpath"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "connector": {
+   "schema": "machining_schema",
+   "supertypes": ["parameterised_path"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "connect_secplane": {
+   "schema": "machining_schema",
+   "supertypes": ["connector"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"up_dir": "OPTIONAL direction", "down_dir": "OPTIONAL direction"}
+  },
+  "connect_direct": {
+   "schema": "machining_schema",
+   "supertypes": ["connector"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "approach_lift_path": {
+   "schema": "machining_schema",
+   "supertypes": ["parameterised_path"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"fix_point": "cartesian_point", "fix_point_dir": "OPTIONAL direction"}
+  },
+  "ap_lift_path_angle": {
+   "schema": "machining_schema",
+   "supertypes": ["approach_lift_path"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"angle": "plane_angle_measure", "benddist": "length_measure"}
+  },
+  "ap_lift_path_tangent": {
+   "schema": "machining_schema",
+   "supertypes": ["approach_lift_path"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"radius": "length_measure"}
+  },
+  "milling_machine_cutting_tool": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["machining_tool"],
+   "abstract": true,
+   "source": "ISO 14649-111:2010 4.2.1",
+   "attributes": {
+    "its_cutting_edges": "SET [1:?] OF cutting_component",
+    "overall_assembly_length": "length_measure",
+    "effective_cutting_diameter": "length_measure",
+    "maximum_depth_of_cut": "length_measure",
+    "hand_of_cut": "OPTIONAL hand_of_cut_type",
+    "coolant_through_tool": "OPTIONAL BOOLEAN"
+   }
+  },
+  "cutting_component": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-111:2010 4.2.2",
+   "attributes": {
+    "tool_functional_length": "length_measure",
+    "its_material": "OPTIONAL material",
+    "expected_tool_life": "OPTIONAL time_measure",
+    "its_technology": "OPTIONAL technology"
+   }
+  },
+  "drilling_cutting_tool": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_machine_cutting_tool"],
+   "abstract": false,
+   "source": "ISO 14649-111:2010 4.3.1",
+   "attributes": {"point_angle": "plane_angle_measure"}
+  },
+  "spotdrill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["drilling_cutting_tool"],
+   "abstract": false,
+   "source": "ISO 14649-111:2010 4.3.2",
+   "attributes": {}
+  },
+  "counterbore": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["drilling_cutting_tool"],
+   "abstract": false,
+   "source": "ISO 14649-111:2010 4.3.3",
+   "attributes": {}
+  },
+  "countersink": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["drilling_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"minimum_cutting_diameter": "OPTIONAL length_measure", "maximum_usable_length": "length_measure"},
+   "note": "본문은 minimum_cutting_diameter 를 effective_cutting_diameter 로 인쇄했다(설명은 '최소 절삭 지름'). ARM 이름을 쓴다."
+  },
+  "twist_drill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["drilling_cutting_tool"],
+   "abstract": false,
+   "source": "ISO 14649-111:2010 4.3.5",
+   "attributes": {}
+  },
+  "tapered_drill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["twist_drill"],
+   "abstract": false,
+   "source": "ISO 14649-111:2010 4.3.6",
+   "attributes": {"taper_angle": "plane_angle_measure"}
+  },
+  "spade_drill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["drilling_cutting_tool"],
+   "abstract": false,
+   "source": "ISO 14649-111:2010 4.3.7",
+   "attributes": {}
+  },
+  "step_drill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["drilling_cutting_tool"],
+   "abstract": false,
+   "source": "ISO 14649-111:2010 4.3.8",
+   "attributes": {"diameters": "LIST [1:?] OF length_measure", "step_length": "LIST [1:?] OF length_measure"}
+  },
+  "milling_cutting_tool": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_machine_cutting_tool"],
+   "abstract": true,
+   "source": "ISO 14649-111:2010 4.3.9",
+   "attributes": {"number_of_effective_teeth": "OPTIONAL INTEGER", "edge_radius": "OPTIONAL length_measure"}
+  },
+  "facemill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"tool_cutting_edge_angle": "plane_angle_measure"}
+  },
+  "shouldermill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "endmill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"tool_cutting_edge_angle": "plane_angle_measure"}
+  },
+  "ballnose_endmill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["endmill"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {},
+   "rules": {"WR1": "edge_radius 를 쓰면 effective_cutting_diameter 의 절반이어야 한다."}
+  },
+  "bullnose_endmill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["endmill"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {},
+   "rules": {"WR1": "edge_radius 가 있어야 하고 effective_cutting_diameter 의 절반보다 작아야 한다."}
+  },
+  "profiled_end_mill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["endmill"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "t_slot_mill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"cutting_width": "length_measure"}
+  },
+  "dovetail_mill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"included_angle": "plane_angle_measure"}
+  },
+  "side_mill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"cutter_width": "length_measure"}
+  },
+  "thread_mill": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"thread_form_type": "STRING", "thread_size": "length_measure", "thread_pitch": "REAL"}
+  },
+  "reaming_cutting_tool": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_machine_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"taper_length": "length_measure"}
+  },
+  "tapered_reamer": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["reaming_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"taper_angle": "plane_angle_measure"}
+  },
+  "combined_drill_and_reamer": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["reaming_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"drill_length": "length_measure"}
+  },
+  "rotating_boring_cutting_tool": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_machine_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"retract_movement_forbidden": "BOOLEAN"}
+  },
+  "tapping_cutting_tool": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["milling_machine_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"thread_form_type": "STRING", "thread_size": "length_measure", "thread_pitch": "REAL", "taper_thread_count": "REAL"}
+  },
+  "combined_drill_and_tap": {
+   "schema": "milling_machine_tool_schema",
+   "supertypes": ["tapping_cutting_tool"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"drill_length": "OPTIONAL length_measure"}
+  },
+  "exchange_pallet": {
+   "schema": "milling_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "index_pallet": {
+   "schema": "milling_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_index": "INTEGER"}
+  },
+  "index_table": {
+   "schema": "milling_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_index": "INTEGER"}
+  },
+  "load_tool": {
+   "schema": "milling_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_tool": "machining_tool"}
+  },
+  "unload_tool": {
+   "schema": "milling_schema",
+   "supertypes": ["nc_function"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_tool": "OPTIONAL machining_tool"}
+  },
+  "tool_direction_for_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["tool_direction"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "three_axes_tilted_tool": {
+   "schema": "milling_schema",
+   "supertypes": ["tool_direction_for_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_tool_direction": "direction"}
+  },
+  "five_axes_var_tilt_yaw": {
+   "schema": "milling_schema",
+   "supertypes": ["tool_direction_for_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "five_axes_const_tilt_yaw": {
+   "schema": "milling_schema",
+   "supertypes": ["tool_direction_for_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"tilt_angle": "plane_angle_measure", "yaw_angle": "plane_angle_measure"}
+  },
+  "milling_machining_operation": {
+   "schema": "milling_schema",
+   "supertypes": ["machining_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"overcut_length": "OPTIONAL length_measure"},
+   "rules": {"WR1": "feedrate_per_tooth 를 쓰면 공구에 number_of_effective_teeth 가 있어야 한다."}
+  },
+  "milling_technology": {
+   "schema": "milling_schema",
+   "supertypes": ["technology"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "cutspeed": "OPTIONAL speed_measure",
+    "spindle": "OPTIONAL rot_speed_measure",
+    "feedrate_per_tooth": "OPTIONAL length_measure",
+    "synchronize_spindle_with_feed": "BOOLEAN",
+    "inhibit_feedrate_override": "BOOLEAN",
+    "inhibit_spindle_override": "BOOLEAN",
+    "its_adaptive_control": "OPTIONAL adaptive_control"
+   },
+   "rules": {
+    "WR1": "cutspeed 와 spindle 가운데 정확히 하나만 쓴다(its_adaptive_control 이 있으면 예외).",
+    "WR2": "feedrate 와 feedrate_per_tooth 가운데 정확히 하나만 쓴다(its_adaptive_control 이 있으면 예외)."
+   }
+  },
+  "adaptive_control": {
+   "schema": "milling_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "milling_machine_functions": {
+   "schema": "milling_schema",
+   "supertypes": ["machine_functions"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "coolant": "BOOLEAN",
+    "coolant_pressure": "OPTIONAL pressure_measure",
+    "mist": "OPTIONAL BOOLEAN",
+    "through_spindle_coolant": "BOOLEAN",
+    "through_pressure": "OPTIONAL pressure_measure",
+    "axis_clamping": "LIST [0:?] OF identifier",
+    "chip_removal": "BOOLEAN",
+    "oriented_spindle_stop": "OPTIONAL direction",
+    "its_process_model": "OPTIONAL process_model_list",
+    "other_functions": "SET [0:?] OF property_parameter"
+   }
+  },
+  "process_model_list": {
+   "schema": "milling_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_list": "LIST [1:?] OF process_model"}
+  },
+  "process_model": {
+   "schema": "milling_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"ini_data_file": "label", "its_type": "label"}
+  },
+  "milling_type_operation": {
+   "schema": "milling_schema",
+   "supertypes": ["milling_machining_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"approach": "OPTIONAL approach_retract_strategy", "retract": "OPTIONAL approach_retract_strategy"}
+  },
+  "approach_retract_strategy": {
+   "schema": "milling_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"tool_orientation": "OPTIONAL direction"}
+  },
+  "plunge_strategy": {
+   "schema": "milling_schema",
+   "supertypes": ["approach_retract_strategy"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "plunge_toolaxis": {
+   "schema": "milling_schema",
+   "supertypes": ["plunge_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "plunge_ramp": {
+   "schema": "milling_schema",
+   "supertypes": ["plunge_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"angle": "plane_angle_measure"}
+  },
+  "plunge_helix": {
+   "schema": "milling_schema",
+   "supertypes": ["plunge_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"radius": "length_measure", "angle": "plane_angle_measure"}
+  },
+  "plunge_zigzag": {
+   "schema": "milling_schema",
+   "supertypes": ["plunge_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"angle": "plane_angle_measure", "width": "length_measure"}
+  },
+  "air_strategy": {
+   "schema": "milling_schema",
+   "supertypes": ["approach_retract_strategy"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "ap_retract_angle": {
+   "schema": "milling_schema",
+   "supertypes": ["air_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"angle": "plane_angle_measure", "travel_length": "length_measure"}
+  },
+  "ap_retract_tangent": {
+   "schema": "milling_schema",
+   "supertypes": ["air_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"radius": "length_measure"}
+  },
+  "along_path": {
+   "schema": "milling_schema",
+   "supertypes": ["approach_retract_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"path": "toolpath_list"}
+  },
+  "freeform_operation": {
+   "schema": "milling_schema",
+   "supertypes": ["milling_type_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_machining_strategy": "OPTIONAL freeform_strategy"}
+  },
+  "freeform_strategy": {
+   "schema": "milling_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"pathmode": "pathmode_type", "cutmode": "cutmode_type", "its_milling_tolerances": "tolerances", "stepover": "OPTIONAL length_measure"}
+  },
+  "tolerances": {
+   "schema": "milling_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"chordal_tolerance": "length_measure", "scallop_height": "length_measure"}
+  },
+  "uv_strategy": {
+   "schema": "milling_schema",
+   "supertypes": ["freeform_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"forward_direction": "direction", "sideward_direction": "direction"}
+  },
+  "plane_cc_strategy": {
+   "schema": "milling_schema",
+   "supertypes": ["freeform_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_plane_normal": "direction"}
+  },
+  "plane_cl_strategy": {
+   "schema": "milling_schema",
+   "supertypes": ["freeform_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_plane_normal": "direction"}
+  },
+  "leading_line_strategy": {
+   "schema": "milling_schema",
+   "supertypes": ["freeform_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"its_line": "bounded_curve"}
+  },
+  "two5d_milling_operation": {
+   "schema": "milling_schema",
+   "supertypes": ["milling_type_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"its_machining_strategy": "OPTIONAL two5d_milling_strategy"}
+  },
+  "two5d_milling_strategy": {
+   "schema": "milling_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"overlap": "OPTIONAL positive_ratio_measure", "allow_multiple_passes": "OPTIONAL BOOLEAN"}
+  },
+  "unidirectional": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"feed_direction": "OPTIONAL direction", "cutmode": "OPTIONAL cutmode_type"}
+  },
+  "bidirectional": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "feed_direction": "OPTIONAL direction",
+    "stepover_direction": "OPTIONAL left_or_right",
+    "its_stroke_connection_strategy": "OPTIONAL stroke_connection_strategy"
+   }
+  },
+  "contour_parallel": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"rotation_direction": "OPTIONAL rot_direction", "cutmode": "OPTIONAL cutmode_type"}
+  },
+  "bidirectional_contour": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "feed_direction": "OPTIONAL direction",
+    "stepover_direction": "OPTIONAL left_or_right",
+    "rotation_direction": "OPTIONAL rot_direction",
+    "spiral_cutmode": "OPTIONAL cutmode_type"
+   }
+  },
+  "contour_bidirectional": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "feed_direction": "OPTIONAL direction",
+    "stepover_direction": "OPTIONAL left_or_right",
+    "rotation_direction": "OPTIONAL rot_direction",
+    "spiral_cutmode": "OPTIONAL cutmode_type"
+   }
+  },
+  "contour_spiral": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"rotation_direction": "OPTIONAL rot_direction", "cutmode": "OPTIONAL cutmode_type"}
+  },
+  "center_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "explicit_strategy": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_strategy"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "plane_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"axial_cutting_depth": "OPTIONAL length_measure", "allowance_bottom": "OPTIONAL length_measure"}
+  },
+  "plane_rough_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["plane_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {},
+   "rules": {"WR1": "allowance_bottom 이 있어야 하고 0 이상이어야 한다."}
+  },
+  "plane_finish_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["plane_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "side_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"axial_cutting_depth": "OPTIONAL length_measure", "radial_cutting_depth": "OPTIONAL length_measure", "allowance_side": "OPTIONAL length_measure"}
+  },
+  "side_rough_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["side_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {},
+   "rules": {"WR1": "allowance_side 가 있어야 하고 0 이상이어야 한다."}
+  },
+  "side_finish_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["side_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "bottom_and_side_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["two5d_milling_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {
+    "axial_cutting_depth": "OPTIONAL length_measure",
+    "radial_cutting_depth": "OPTIONAL length_measure",
+    "allowance_side": "OPTIONAL length_measure",
+    "allowance_bottom": "OPTIONAL length_measure"
+   }
+  },
+  "bottom_and_side_rough_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["bottom_and_side_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {},
+   "rules": {"WR1": "allowance_side 가 있어야 하고 0 이상이어야 한다.", "WR2": "allowance_bottom 이 있어야 하고 0 이상이어야 한다."}
+  },
+  "bottom_and_side_finish_milling": {
+   "schema": "milling_schema",
+   "supertypes": ["bottom_and_side_milling"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "drilling_type_operation": {
+   "schema": "milling_schema",
+   "supertypes": ["milling_machining_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {
+    "cutting_depth": "OPTIONAL length_measure",
+    "previous_diameter": "OPTIONAL length_measure",
+    "dwell_time_bottom": "OPTIONAL time_measure",
+    "feed_on_retract": "OPTIONAL positive_ratio_measure",
+    "its_machining_strategy": "OPTIONAL drilling_type_strategy"
+   }
+  },
+  "drilling_type_strategy": {
+   "schema": "milling_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "reduced_cut_at_start": "OPTIONAL positive_ratio_measure",
+    "reduced_feed_at_start": "OPTIONAL positive_ratio_measure",
+    "depth_of_start": "OPTIONAL length_measure",
+    "reduced_cut_at_end": "OPTIONAL positive_ratio_measure",
+    "reduced_feed_at_end": "OPTIONAL positive_ratio_measure",
+    "depth_of_end": "OPTIONAL length_measure"
+   },
+   "rules": {
+    "WR1": "reduced_cut_at_start·reduced_feed_at_start 를 쓰면 depth_of_start 가 있어야 한다.",
+    "WR2": "reduced_cut_at_end·reduced_feed_at_end 를 쓰면 depth_of_end 가 있어야 한다."
+   }
+  },
+  "drilling_operation": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_type_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "drilling": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "center_drilling": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "counter_sinking": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "multistep_drilling": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {
+    "retract_distance": "length_measure",
+    "first_depth": "length_measure",
+    "depth_of_step": "length_measure",
+    "dwell_time_step": "OPTIONAL time_measure"
+   }
+  },
+  "boring_operation": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_type_operation"],
+   "abstract": true,
+   "source": "ARM",
+   "attributes": {"spindle_stop_at_bottom": "BOOLEAN", "depth_of_testcut": "OPTIONAL length_measure", "waiting_position": "OPTIONAL cartesian_point"}
+  },
+  "boring": {
+   "schema": "milling_schema",
+   "supertypes": ["boring_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "reaming": {
+   "schema": "milling_schema",
+   "supertypes": ["boring_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {}
+  },
+  "back_boring": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_type_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {},
+   "rules": {"WR1": "its_machine_functions 에 oriented_spindle_stop 이 있어야 한다."}
+  },
+  "tapping": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_type_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"compensation_chuck": "BOOLEAN"}
+  },
+  "thread_drilling": {
+   "schema": "milling_schema",
+   "supertypes": ["drilling_type_operation"],
+   "abstract": false,
+   "source": "ARM",
+   "attributes": {"helical_movement_on_forward": "BOOLEAN"}
+  },
+  "toleranced_length_measure": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.2.1.1",
+   "attributes": {"theoretical_size": "positive_length_measure", "implicit_tolerance": "tolerance_select"}
+  },
+  "plus_minus_value": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.2.1.1.2",
+   "attributes": {"upper_limit": "positive_length_measure", "lower_limit": "positive_length_measure", "significant_digits": "INTEGER"}
+  },
+  "limits_and_fits": {
+   "schema": "machining_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 14649-10:2004 4.2.1.1.3",
+   "attributes": {"deviation": "length_measure", "grade": "length_measure", "its_fitting_type": "OPTIONAL fitting_type"}
+  },
+  "representation_item": {
+   "schema": "representation_schema",
+   "supertypes": [],
+   "abstract": true,
+   "source": "ISO 10303-43 (e3)",
+   "attributes": {"name": "label"}
+  },
+  "geometric_representation_item": {
+   "schema": "geometry_schema",
+   "supertypes": ["representation_item"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "point": {
+   "schema": "geometry_schema",
+   "supertypes": ["geometric_representation_item"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "cartesian_point": {
+   "schema": "geometry_schema",
+   "supertypes": ["point"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"coordinates": "LIST [1:3] OF length_measure"}
+  },
+  "direction": {
+   "schema": "geometry_schema",
+   "supertypes": ["geometric_representation_item"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"direction_ratios": "LIST [2:3] OF REAL"}
+  },
+  "vector": {
+   "schema": "geometry_schema",
+   "supertypes": ["geometric_representation_item"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"orientation": "direction", "magnitude": "length_measure"}
+  },
+  "placement": {
+   "schema": "geometry_schema",
+   "supertypes": ["geometric_representation_item"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"location": "cartesian_point"}
+  },
+  "axis1_placement": {
+   "schema": "geometry_schema",
+   "supertypes": ["placement"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"axis": "OPTIONAL direction"}
+  },
+  "axis2_placement_3d": {
+   "schema": "geometry_schema",
+   "supertypes": ["placement"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"axis": "OPTIONAL direction", "ref_direction": "OPTIONAL direction"}
+  },
+  "curve": {
+   "schema": "geometry_schema",
+   "supertypes": ["geometric_representation_item"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "line": {
+   "schema": "geometry_schema",
+   "supertypes": ["curve"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"pnt": "cartesian_point", "dir": "vector"}
+  },
+  "conic": {
+   "schema": "geometry_schema",
+   "supertypes": ["curve"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"position": "axis2_placement_3d"}
+  },
+  "circle": {
+   "schema": "geometry_schema",
+   "supertypes": ["conic"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"radius": "positive_length_measure"}
+  },
+  "ellipse": {
+   "schema": "geometry_schema",
+   "supertypes": ["conic"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"semi_axis_1": "positive_length_measure", "semi_axis_2": "positive_length_measure"}
+  },
+  "bounded_curve": {
+   "schema": "geometry_schema",
+   "supertypes": ["curve"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "polyline": {
+   "schema": "geometry_schema",
+   "supertypes": ["bounded_curve"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"points": "LIST [2:?] OF cartesian_point"}
+  },
+  "trimmed_curve": {
+   "schema": "geometry_schema",
+   "supertypes": ["bounded_curve"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {
+    "basis_curve": "curve",
+    "trim_1": "SET [1:2] OF trimming_select",
+    "trim_2": "SET [1:2] OF trimming_select",
+    "sense_agreement": "BOOLEAN",
+    "master_representation": "trimming_preference"
+   }
+  },
+  "composite_curve": {
+   "schema": "geometry_schema",
+   "supertypes": ["bounded_curve"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"segments": "LIST [1:?] OF composite_curve_segment", "self_intersect": "LOGICAL"}
+  },
+  "composite_curve_segment": {
+   "schema": "geometry_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"transition": "transition_code", "same_sense": "BOOLEAN", "parent_curve": "curve"}
+  },
+  "b_spline_curve": {
+   "schema": "geometry_schema",
+   "supertypes": ["bounded_curve"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {
+    "degree": "INTEGER",
+    "control_points_list": "LIST [2:?] OF cartesian_point",
+    "curve_form": "b_spline_curve_form",
+    "closed_curve": "LOGICAL",
+    "self_intersect": "LOGICAL"
+   }
+  },
+  "b_spline_curve_with_knots": {
+   "schema": "geometry_schema",
+   "supertypes": ["b_spline_curve"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"knot_multiplicities": "LIST [2:?] OF INTEGER", "knots": "LIST [2:?] OF parameter_value", "knot_spec": "knot_type"}
+  },
+  "surface": {
+   "schema": "geometry_schema",
+   "supertypes": ["geometric_representation_item"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "elementary_surface": {
+   "schema": "geometry_schema",
+   "supertypes": ["surface"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"position": "axis2_placement_3d"}
+  },
+  "plane": {
+   "schema": "geometry_schema",
+   "supertypes": ["elementary_surface"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "cylindrical_surface": {
+   "schema": "geometry_schema",
+   "supertypes": ["elementary_surface"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"radius": "positive_length_measure"}
+  },
+  "conical_surface": {
+   "schema": "geometry_schema",
+   "supertypes": ["elementary_surface"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"radius": "length_measure", "semi_angle": "plane_angle_measure"}
+  },
+  "spherical_surface": {
+   "schema": "geometry_schema",
+   "supertypes": ["elementary_surface"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"radius": "positive_length_measure"}
+  },
+  "toroidal_surface": {
+   "schema": "geometry_schema",
+   "supertypes": ["elementary_surface"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"major_radius": "positive_length_measure", "minor_radius": "positive_length_measure"}
+  },
+  "bounded_surface": {
+   "schema": "geometry_schema",
+   "supertypes": ["surface"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "block": {
+   "schema": "geometric_model_schema",
+   "supertypes": ["geometric_representation_item"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"position": "axis2_placement_3d", "x": "positive_length_measure", "y": "positive_length_measure", "z": "positive_length_measure"}
+  },
+  "right_circular_cylinder": {
+   "schema": "geometric_model_schema",
+   "supertypes": ["geometric_representation_item"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"position": "axis1_placement", "height": "positive_length_measure", "radius": "positive_length_measure"}
+  },
+  "topological_representation_item": {
+   "schema": "topology_schema",
+   "supertypes": ["representation_item"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "vertex": {
+   "schema": "topology_schema",
+   "supertypes": ["topological_representation_item"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "vertex_point": {
+   "schema": "topology_schema",
+   "supertypes": ["vertex", "geometric_representation_item"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"vertex_geometry": "point"}
+  },
+  "edge": {
+   "schema": "topology_schema",
+   "supertypes": ["topological_representation_item"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"edge_start": "vertex", "edge_end": "vertex"}
+  },
+  "edge_curve": {
+   "schema": "topology_schema",
+   "supertypes": ["edge", "geometric_representation_item"],
+   "abstract": false,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {"edge_geometry": "curve", "same_sense": "BOOLEAN"}
+  },
+  "face": {
+   "schema": "topology_schema",
+   "supertypes": ["topological_representation_item"],
+   "abstract": true,
+   "source": "ISO 10303-42 (e3)",
+   "attributes": {}
+  },
+  "person": {
+   "schema": "person_organization_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {
+    "id": "identifier",
+    "last_name": "OPTIONAL label",
+    "first_name": "OPTIONAL label",
+    "middle_names": "OPTIONAL LIST [1:?] OF label",
+    "prefix_titles": "OPTIONAL LIST [1:?] OF label",
+    "suffix_titles": "OPTIONAL LIST [1:?] OF label"
+   },
+   "rules": {"WR1": "last_name 과 first_name 가운데 하나는 있어야 한다."}
+  },
+  "address": {
+   "schema": "person_organization_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {
+    "internal_location": "OPTIONAL label",
+    "street_number": "OPTIONAL label",
+    "street": "OPTIONAL label",
+    "postal_box": "OPTIONAL label",
+    "town": "OPTIONAL label",
+    "region": "OPTIONAL label",
+    "postal_code": "OPTIONAL label",
+    "country": "OPTIONAL label",
+    "facsimile_number": "OPTIONAL label",
+    "telephone_number": "OPTIONAL label",
+    "electronic_mail_address": "OPTIONAL label",
+    "telex_number": "OPTIONAL label"
+   }
+  },
+  "approval": {
+   "schema": "approval_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {"status": "approval_status", "level": "label"}
+  },
+  "approval_status": {
+   "schema": "approval_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {"name": "label"}
+  },
+  "date_and_time": {
+   "schema": "date_time_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {"date_component": "date", "time_component": "local_time"}
+  },
+  "date": {
+   "schema": "date_time_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {"year_component": "INTEGER"}
+  },
+  "calendar_date": {
+   "schema": "date_time_schema",
+   "supertypes": ["date"],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {"day_component": "INTEGER", "month_component": "INTEGER"}
+  },
+  "local_time": {
+   "schema": "date_time_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {
+    "hour_component": "INTEGER",
+    "minute_component": "OPTIONAL INTEGER",
+    "second_component": "OPTIONAL REAL",
+    "zone": "coordinated_universal_time_offset"
+   }
+  },
+  "coordinated_universal_time_offset": {
+   "schema": "date_time_schema",
+   "supertypes": [],
+   "abstract": false,
+   "source": "ISO 10303-41 (e3)",
+   "attributes": {"hour_offset": "INTEGER", "minute_offset": "OPTIONAL INTEGER", "sense": "ahead_or_behind"}
+  }
+ },
+ "unchecked": {
+  "advanced_brep_shape_representation": {"schema": "aic_advanced_brep", "supertypes": ["shape_representation"]},
+  "advanced_face": {"schema": "aic_topologically_bounded_surface", "supertypes": ["face_surface"]},
+  "axis2_placement_2d": {"schema": "geometry_schema", "supertypes": ["placement"]},
+  "b_spline_surface": {"schema": "geometry_schema", "supertypes": ["bounded_surface"]},
+  "b_spline_surface_with_knots": {"schema": "geometry_schema", "supertypes": ["b_spline_surface"]},
+  "b_spline_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "b_spline_volume_with_knots": {"schema": "geometry_schema", "supertypes": ["b_spline_volume"]},
+  "bezier_curve": {"schema": "geometry_schema", "supertypes": ["b_spline_curve"]},
+  "bezier_surface": {"schema": "geometry_schema", "supertypes": ["b_spline_surface"]},
+  "bezier_volume": {"schema": "geometry_schema", "supertypes": ["b_spline_volume"]},
+  "binary_representation_item": {"schema": "representation_schema", "supertypes": ["representation_item"]},
+  "block_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "boolean_result": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "boundary_curve": {"schema": "geometry_schema", "supertypes": ["composite_curve_on_surface"]},
+  "bounded_pcurve": {"schema": "geometry_schema", "supertypes": ["pcurve", "bounded_curve"]},
+  "bounded_surface_curve": {"schema": "geometry_schema", "supertypes": ["surface_curve", "bounded_curve"]},
+  "box_domain": {"schema": "geometric_model_schema", "supertypes": ["founded_item"]},
+  "boxed_half_space": {"schema": "geometric_model_schema", "supertypes": ["half_space_solid"]},
+  "brep_2d": {"schema": "geometric_model_schema", "supertypes": ["solid_model"]},
+  "brep_with_voids": {"schema": "geometric_model_schema", "supertypes": ["manifold_solid_brep"]},
+  "bytes_representation_item": {"schema": "representation_schema", "supertypes": ["binary_representation_item"]},
+  "cartesian_transformation_operator": {"schema": "geometry_schema", "supertypes": ["geometric_representation_item", "functionally_defined_transformation"]},
+  "cartesian_transformation_operator_2d": {"schema": "geometry_schema", "supertypes": ["cartesian_transformation_operator"]},
+  "cartesian_transformation_operator_3d": {"schema": "geometry_schema", "supertypes": ["cartesian_transformation_operator"]},
+  "circular_area": {"schema": "geometric_model_schema", "supertypes": ["primitive_2d"]},
+  "circular_involute": {"schema": "geometry_schema", "supertypes": ["curve"]},
+  "closed_shell": {"schema": "topology_schema", "supertypes": ["connected_face_set"]},
+  "clothoid": {"schema": "geometry_schema", "supertypes": ["curve"]},
+  "composite_curve_on_surface": {"schema": "geometry_schema", "supertypes": ["composite_curve"]},
+  "compound_representation_item": {"schema": "representation_schema", "supertypes": ["representation_item"]},
+  "connected_edge_set": {"schema": "topology_schema", "supertypes": ["topological_representation_item"]},
+  "connected_face_set": {"schema": "topology_schema", "supertypes": ["topological_representation_item"]},
+  "connected_face_sub_set": {"schema": "topology_schema", "supertypes": ["connected_face_set"]},
+  "convex_hexahedron": {"schema": "geometric_model_schema", "supertypes": ["faceted_primitive"]},
+  "csg_solid": {"schema": "geometric_model_schema", "supertypes": ["solid_model"]},
+  "curve_bounded_surface": {"schema": "geometry_schema", "supertypes": ["bounded_surface"]},
+  "curve_replica": {"schema": "geometry_schema", "supertypes": ["curve"]},
+  "cyclide_segment_solid": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "cylindrical_point": {"schema": "geometry_schema", "supertypes": ["cartesian_point"]},
+  "cylindrical_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "definitional_representation": {"schema": "representation_schema", "supertypes": ["representation"]},
+  "definitional_representation_relationship": {"schema": "representation_schema", "supertypes": ["representation_relationship"]},
+  "definitional_representation_relationship_with_same_context": {"schema": "representation_schema", "supertypes": ["definitional_representation_relationship"]},
+  "degenerate_pcurve": {"schema": "geometry_schema", "supertypes": ["point"]},
+  "degenerate_toroidal_surface": {"schema": "geometry_schema", "supertypes": ["toroidal_surface"]},
+  "dupin_cyclide_surface": {"schema": "geometry_schema", "supertypes": ["elementary_surface"]},
+  "eccentric_cone": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "eccentric_conical_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "edge_based_wireframe_model": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "edge_loop": {"schema": "topology_schema", "supertypes": ["loop", "path"]},
+  "ellipsoid": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "ellipsoid_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "elliptic_area": {"schema": "geometric_model_schema", "supertypes": ["primitive_2d"]},
+  "evaluated_degenerate_pcurve": {"schema": "geometry_schema", "supertypes": ["degenerate_pcurve"]},
+  "extruded_area_solid": {"schema": "geometric_model_schema", "supertypes": ["swept_area_solid"]},
+  "extruded_face_solid": {"schema": "geometric_model_schema", "supertypes": ["swept_face_solid"]},
+  "face_based_surface_model": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "face_bound": {"schema": "topology_schema", "supertypes": ["topological_representation_item"]},
+  "face_outer_bound": {"schema": "topology_schema", "supertypes": ["face_bound"]},
+  "face_surface": {"schema": "topology_schema", "supertypes": ["face", "geometric_representation_item"]},
+  "faceted_brep": {"schema": "geometric_model_schema", "supertypes": ["manifold_solid_brep"]},
+  "faceted_primitive": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "fixed_reference_swept_surface": {"schema": "geometry_schema", "supertypes": ["swept_surface"]},
+  "founded_item": {"schema": "representation_schema", "supertypes": []},
+  "functionally_defined_transformation": {"schema": "representation_schema", "supertypes": []},
+  "geometric_curve_set": {"schema": "geometric_model_schema", "supertypes": ["geometric_set"]},
+  "geometric_representation_context": {"schema": "geometry_schema", "supertypes": ["representation_context"]},
+  "geometric_set": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "geometric_set_replica": {"schema": "geometric_model_schema", "supertypes": ["geometric_set"]},
+  "global_uncertainty_assigned_context": {"schema": "representation_schema", "supertypes": ["representation_context"]},
+  "half_space_2d": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "half_space_solid": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "hexahedron_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "hyperbola": {"schema": "geometry_schema", "supertypes": ["conic"]},
+  "intersection_curve": {"schema": "geometry_schema", "supertypes": ["surface_curve"]},
+  "item_defined_transformation": {"schema": "representation_schema", "supertypes": []},
+  "loop": {"schema": "topology_schema", "supertypes": ["topological_representation_item"]},
+  "manifold_solid_brep": {"schema": "geometric_model_schema", "supertypes": ["solid_model"]},
+  "mapped_item": {"schema": "representation_schema", "supertypes": ["representation_item"]},
+  "offset_curve_2d": {"schema": "geometry_schema", "supertypes": ["curve"]},
+  "offset_curve_3d": {"schema": "geometry_schema", "supertypes": ["curve"]},
+  "offset_surface": {"schema": "geometry_schema", "supertypes": ["surface"]},
+  "open_path": {"schema": "topology_schema", "supertypes": ["path"]},
+  "open_shell": {"schema": "topology_schema", "supertypes": ["connected_face_set"]},
+  "oriented_closed_shell": {"schema": "topology_schema", "supertypes": ["closed_shell"]},
+  "oriented_edge": {"schema": "topology_schema", "supertypes": ["edge"]},
+  "oriented_face": {"schema": "topology_schema", "supertypes": ["face"]},
+  "oriented_open_shell": {"schema": "topology_schema", "supertypes": ["open_shell"]},
+  "oriented_path": {"schema": "topology_schema", "supertypes": ["path"]},
+  "oriented_surface": {"schema": "geometry_schema", "supertypes": ["surface"]},
+  "outer_boundary_curve": {"schema": "geometry_schema", "supertypes": ["boundary_curve"]},
+  "parabola": {"schema": "geometry_schema", "supertypes": ["conic"]},
+  "parametric_representation_context": {"schema": "representation_schema", "supertypes": ["representation_context"]},
+  "path": {"schema": "topology_schema", "supertypes": ["topological_representation_item"]},
+  "pcurve": {"schema": "geometry_schema", "supertypes": ["curve"]},
+  "point_in_volume": {"schema": "geometry_schema", "supertypes": ["point"]},
+  "point_on_curve": {"schema": "geometry_schema", "supertypes": ["point"]},
+  "point_on_surface": {"schema": "geometry_schema", "supertypes": ["point"]},
+  "point_replica": {"schema": "geometry_schema", "supertypes": ["point"]},
+  "polar_point": {"schema": "geometry_schema", "supertypes": ["cartesian_point"]},
+  "poly_loop": {"schema": "topology_schema", "supertypes": ["loop", "geometric_representation_item"]},
+  "polygonal_area": {"schema": "geometric_model_schema", "supertypes": ["primitive_2d"]},
+  "primitive_2d": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "pyramid_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "quasi_uniform_curve": {"schema": "geometry_schema", "supertypes": ["b_spline_curve"]},
+  "quasi_uniform_surface": {"schema": "geometry_schema", "supertypes": ["b_spline_surface"]},
+  "quasi_uniform_volume": {"schema": "geometry_schema", "supertypes": ["b_spline_volume"]},
+  "rational_b_spline_curve": {"schema": "geometry_schema", "supertypes": ["b_spline_curve"]},
+  "rational_b_spline_surface": {"schema": "geometry_schema", "supertypes": ["b_spline_surface"]},
+  "rational_b_spline_volume": {"schema": "geometry_schema", "supertypes": ["b_spline_volume"]},
+  "rectangle_domain": {"schema": "geometric_model_schema", "supertypes": ["founded_item"]},
+  "rectangled_half_space": {"schema": "geometric_model_schema", "supertypes": ["half_space_2d"]},
+  "rectangular_area": {"schema": "geometric_model_schema", "supertypes": ["primitive_2d"]},
+  "rectangular_composite_surface": {"schema": "geometry_schema", "supertypes": ["bounded_surface"]},
+  "rectangular_pyramid": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "rectangular_trimmed_surface": {"schema": "geometry_schema", "supertypes": ["bounded_surface"]},
+  "reparametrised_composite_curve_segment": {"schema": "geometry_schema", "supertypes": ["composite_curve_segment"]},
+  "representation": {"schema": "representation_schema", "supertypes": []},
+  "representation_context": {"schema": "representation_schema", "supertypes": []},
+  "representation_item_relationship": {"schema": "representation_schema", "supertypes": []},
+  "representation_map": {"schema": "representation_schema", "supertypes": []},
+  "representation_relationship": {"schema": "representation_schema", "supertypes": []},
+  "representation_relationship_with_transformation": {"schema": "representation_schema", "supertypes": ["representation_relationship"]},
+  "revolved_area_solid": {"schema": "geometric_model_schema", "supertypes": ["swept_area_solid"]},
+  "revolved_face_solid": {"schema": "geometric_model_schema", "supertypes": ["swept_face_solid"]},
+  "right_angular_wedge": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "right_circular_cone": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "seam_curve": {"schema": "geometry_schema", "supertypes": ["surface_curve"]},
+  "seam_edge": {"schema": "topology_schema", "supertypes": ["oriented_edge"]},
+  "sectioned_spine": {"schema": "geometric_model_schema", "supertypes": ["geometric_curve_set"]},
+  "shape_representation": {"schema": "product_property_representation_schema", "supertypes": ["representation"]},
+  "shell_based_surface_model": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "shell_based_wireframe_model": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "solid_model": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "solid_replica": {"schema": "geometric_model_schema", "supertypes": ["solid_model"]},
+  "sphere": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "spherical_point": {"schema": "geometry_schema", "supertypes": ["cartesian_point"]},
+  "spherical_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "subedge": {"schema": "topology_schema", "supertypes": ["edge"]},
+  "subface": {"schema": "topology_schema", "supertypes": ["face"]},
+  "surface_curve": {"schema": "geometry_schema", "supertypes": ["curve"]},
+  "surface_curve_swept_area_solid": {"schema": "geometric_model_schema", "supertypes": ["swept_area_solid"]},
+  "surface_curve_swept_face_solid": {"schema": "geometric_model_schema", "supertypes": ["swept_face_solid"]},
+  "surface_curve_swept_surface": {"schema": "geometry_schema", "supertypes": ["swept_surface"]},
+  "surface_of_linear_extrusion": {"schema": "geometry_schema", "supertypes": ["swept_surface"]},
+  "surface_of_revolution": {"schema": "geometry_schema", "supertypes": ["swept_surface"]},
+  "surface_patch": {"schema": "geometry_schema", "supertypes": ["founded_item"]},
+  "surface_replica": {"schema": "geometry_schema", "supertypes": ["surface"]},
+  "swept_area_solid": {"schema": "geometric_model_schema", "supertypes": ["solid_model"]},
+  "swept_disk_solid": {"schema": "geometric_model_schema", "supertypes": ["solid_model"]},
+  "swept_face_solid": {"schema": "geometric_model_schema", "supertypes": ["solid_model"]},
+  "swept_surface": {"schema": "geometry_schema", "supertypes": ["surface"]},
+  "tetrahedron": {"schema": "geometric_model_schema", "supertypes": ["faceted_primitive"]},
+  "tetrahedron_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "toroidal_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "torus": {"schema": "geometric_model_schema", "supertypes": ["geometric_representation_item"]},
+  "trimmed_volume": {"schema": "geometric_model_schema", "supertypes": ["solid_model"]},
+  "uncertainty_assigned_representation": {"schema": "representation_schema", "supertypes": ["representation"]},
+  "uncertainty_measure_with_unit": {"schema": "representation_schema", "supertypes": []},
+  "uniform_curve": {"schema": "geometry_schema", "supertypes": ["b_spline_curve"]},
+  "uniform_surface": {"schema": "geometry_schema", "supertypes": ["b_spline_surface"]},
+  "uniform_volume": {"schema": "geometry_schema", "supertypes": ["b_spline_volume"]},
+  "value_representation_item": {"schema": "representation_schema", "supertypes": ["representation_item"]},
+  "vertex_loop": {"schema": "topology_schema", "supertypes": ["loop"]},
+  "vertex_shell": {"schema": "topology_schema", "supertypes": ["topological_representation_item"]},
+  "volume": {"schema": "geometry_schema", "supertypes": ["geometric_representation_item"]},
+  "wedge_volume": {"schema": "geometry_schema", "supertypes": ["volume"]},
+  "wire_shell": {"schema": "topology_schema", "supertypes": ["topological_representation_item"]}
+ }
+}
