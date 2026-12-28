@@ -1008,25 +1008,30 @@ end;
 
 { ------------------------------------------------------------------ 제거 }
 
-{ 설치 폴더에서 실행 중인 프로그램(컨트롤러 · 파이썬 모듈 · 관리 창)이 있으면 1 }
+{ 설치 폴더에서 실행 중인 프로그램(컨트롤러 · 파이썬 모듈 · 관리 창)을 고르는 PowerShell 식. mysqld 는 뒤에서 따로 끈다.
+  제거 프로그램 자신(unins000.exe)도 설치 폴더에서 도는 프로그램이라 빼야 한다. 빼지 않으면 아무것도 켜 두지 않아도
+  '실행 중'이라고 묻고, StopAppProcesses 가 자기 자신을 강제로 끝내 종료 코드가 -1 이 된다. }
+function AppProcesses: String;
+begin
+  Result := '(Get-Process | Where-Object { $_.Path -and $_.ProcessName -ne ''mysqld'' ' +
+            '-and $_.Path.StartsWith(''' + AddBackslash(ExpandConstant('{app}')) + ''', [StringComparison]::OrdinalIgnoreCase) ' +
+            '-and $_.Path -ne ''' + ExpandConstant('{uninstallexe}') + ''' })';
+end;
+
 function AppProcessesRunning: Boolean;
 var
   Code: Integer;
 begin
-  Result := Exec(PowerShellExe, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
-                 '$app = ''' + AddBackslash(ExpandConstant('{app}')) + '''; ' +
-                 'if (Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) -and $_.ProcessName -ne ''mysqld'' }) { exit 1 } else { exit 0 }"',
-                 '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 1);
+  Result := Exec(PowerShellExe, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "if (' + AppProcesses +
+                 ') { exit 1 } else { exit 0 }"', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 1);
 end;
 
 procedure StopAppProcesses;
 var
   Code: Integer;
 begin
-  Exec(PowerShellExe, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' +
-       '$app = ''' + AddBackslash(ExpandConstant('{app}')) + '''; ' +
-       'Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($app, [StringComparison]::OrdinalIgnoreCase) -and $_.ProcessName -ne ''mysqld'' } | Stop-Process -Force"',
-       '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(PowerShellExe, '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + AppProcesses +
+       ' | Stop-Process -Force"', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 function InitializeUninstall: Boolean;

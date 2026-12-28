@@ -10,7 +10,7 @@
   <a href="https://www.sqlalchemy.org/"><img src="https://img.shields.io/badge/SQLAlchemy-2.0%2B-red.svg" alt="ORM" /></a>
   <a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-1.61%2B-FF4B4B.svg" alt="Frontend" /></a>
   <a href="https://www.iso.org/"><img src="https://img.shields.io/badge/Standard-ISO%2014649%20(STEP--NC)-green.svg" alt="Standard" /></a>
-  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.4.0-brightgreen.svg" alt="Release" /></a>
+  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.6-brightgreen.svg" alt="Release" /></a>
 </p>
 
 공작기계지능화실험실(Machine Tool Intelligence Lab)의 **통합 제조 데이터베이스 및 가공 데이터 분석 시스템**입니다.  
@@ -266,6 +266,7 @@ ManufacturingDB/
 │       ├── test_job_folders.py · test_job_nc.py # 폴더 하나 = Job 하나, Job 마다 자기 NC
 │       ├── verify_tool_master_xml.py · verify_stepnc_plan.py · verify_job_folders.py # 같은 규칙을 실제 MySQL 로 검증 (시험용 스키마)
 │       ├── verify_e2e_stepnc_xml.py  #   시험용 설치본에서 XML 전체 흐름 E2E 검증 (운영 DB 에서는 돌지 않음)
+│       ├── verify_uninstaller.py     #   시험용 설치본을 실제로 제거하며 묻는 창 · 종료 코드 검증
 │       ├── verify_schema_patch.py    #   실제 MySQL 스키마 보정·컬럼 순서·백필 검증
 │       └── verify_e2e_cutting_conditions.py # 절삭조건 E2E 데이터베이스 연동 검증
 │
@@ -455,6 +456,7 @@ python installer\build_installer.py --rebuild-runtime   # 동봉 파이썬을 �
 
 - 동봉 파이썬은 `installer/requirements-runtime.txt` 가 바뀌면 저절로 다시 만듭니다. `--rebuild-runtime` 은 바뀌지 않았어도 다시 만들 때 씁니다.
 - XML 기능 전체를 설치본에서 확인하려면 `--test` 로 만든 설치 파일을 설치한 뒤 `python backend\tests\verify_e2e_stepnc_xml.py <설치 폴더>` 를 실행합니다 (`pytest` 가 있는 개발 PC 의 파이썬으로).
+- 제거 프로그램은 `python backend\tests\verify_uninstaller.py <설치 폴더>` 로 확인합니다. 그 시험용 설치본은 끝나면 제거됩니다.
 
 - 판 번호는 이 문서 릴리즈 노트 맨 위(`### [Vx.y.z]`)를 씁니다. 판을 올릴 때는 README 배지, 대시보드 사이드바(`frontend/dashboard.py`), 홈 화면(`frontend/components/home_view.py`), 컨트롤러 버전 정보(`controller/system_controller.rc`)도 함께 고칩니다 — 하나라도 다르면 정식 판은 만들지 않습니다 (`backend/tests/test_release_version.py` 도 같은 것을 봅니다).
 - 결과물은 `dist/` 에 설치 파일과 SHA-256(`.sha256`)이 함께 생깁니다. 커밋하지 않은 새 파일도 담기므로(.gitignore 대상 제외), 배포한 판은 같은 내용으로 커밋해 둡니다.
@@ -614,7 +616,7 @@ XML 로 적을 수 없는 공구나 워킹스텝이 없는 Workplan 은 `409` �
 
 ## 릴리즈 노트 (Release Notes)
 
-### [V3.4.0] - 2026-12-27
+### [V3.3.6] - 2026-12-27
 **ISO 14649 XML 로 공구와 밀링 공정계획을 넣고 내려받을 수 있습니다.** 공정계획(STEP-NC XML)을 가공 전에 등록하고, 그 계획을 따른 가공을 TDMS 만으로 기록해 계획과 실제를 비교합니다. NC + TDMS 로 쓰던 방식과 이미 쌓인 자료는 그대로입니다. 쓰는 법과 규칙은 [ISO 14649 XML](#5-iso-14649-xml-공구--공정계획)에 있습니다.
 
 - **공정계획 선등록** (`backend/parsers/stepnc_xml_parser.py`, `frontend/components/plan_upload.py`):
@@ -630,6 +632,7 @@ XML 로 적을 수 없는 공구나 워킹스텝이 없는 Workplan 은 `409` �
 - **고친 오류**:
   - 번호가 다른 Job 과 섞이던 문제: 폴더 번호를 `job_id` 로 보던 곳을 없앴습니다. 이제 폴더 하나가 Job 하나입니다
   - 이름이 같고 내용이 다른 NC 를 쓴 Job 들이 Workplan 하나를 함께 쓰던 문제: Job 마다 자기 NC 의 Workplan 을 가집니다
+  - 켜 둔 프로그램이 없어도 제거할 때 "실행 중입니다" 라고 묻고, 제거 프로그램의 종료 코드가 -1 이던 문제: 제거 프로그램이 자기 자신을 실행 중인 프로그램으로 세지 않습니다 (`installer/ManufacturingDB.iss`)
 - **설치 · 배포**: 동봉 파이썬에 `lxml` 추가. 설치가 V3.3.4 이하의 DB 에 컬럼 26개를 더하고 공구마다 XML 을 채웁니다. 시험용 설치본에서 전체 흐름을 확인하는 `backend/tests/verify_e2e_stepnc_xml.py` 추가
 
 **이전 판과 동작이 달라지는 점**
