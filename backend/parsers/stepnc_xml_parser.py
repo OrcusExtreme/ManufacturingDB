@@ -43,9 +43,10 @@ from job_manager import (PLAN_SOURCE_STEPNC, UNKNOWN_MATERIAL, bind_job_to_stepn
                          normalize_stock, part_stock, resync_part_workingsteps, set_part_stock)
 from parsers.nc_parser import _DEPTH_DIGITS, _PATH_DIGITS, _arc_length
 from tool_codes import format_tool_code, index_by_number, tool_code_number
+from tool_inserter import is_python_literal
 from tool_xml import CATALOG_TAG, TAG_TO_TOOL_CLASS, TOOL_XSD_PATH
 from vault_manager import archive_file, get_abs_raw_data_path, get_abs_vault_path, get_rel_raw_data_path
-from xml_safe import canonical_sha256, peek_root_tag, read_limited, read_xml, safe_xml_parser
+from xml_safe import canonical_sha256, element_at, peek_root_tag, read_limited, read_xml, safe_xml_parser
 
 PLAN_XSD_PATH = os.path.join(os.path.dirname(TOOL_XSD_PATH), "iso14649_milling_plan_v1.xsd")
 PLAN_TAG = "step_nc_plan"
@@ -136,9 +137,6 @@ def _schema_errors(root):
         return [] if schema.validate(root) else list(schema.error_log)
 
 
-_CAPP_LITERALS = {"None", "[]"}
-
-
 def normalize_capp_literals(root) -> int:
     """값 대신 파이썬의 None · [] 를 글자로 적은 태그를 지운다. 지운 수를 돌려준다.
 
@@ -146,8 +144,7 @@ def normalize_capp_literals(root) -> int:
     '모름' 이라는 뜻이 분명한 이 두 글자만 지우고, 다른 틀린 값은 그대로 두어 검사에서 걸리게 한다.
     """
     found = [element for element in root.iter(etree.Element)
-             if element is not root and element.find("*") is None
-             and _text(element).strip("'\"") in _CAPP_LITERALS]
+             if element is not root and element.find("*") is None and is_python_literal(_text(element))]
     for element in found:
         element.getparent().remove(element)
     return len(found)
@@ -258,8 +255,12 @@ def _problem(error, root):
         return found and line + found
     if not error.path:
         return line + error.message
-    element = root.getroottree().xpath(error.path)[0]
+    element = element_at(root, error.path)
+    if element is None:
+        return line + error.message
     line = f"{element.sourceline}행 " if element.sourceline else ""
+    if etree.QName(element).namespace:
+        return line + f"<{_localname(element.tag)}> 에 이름공간(xmlns)이 붙어 있습니다. 접두어와 xmlns 를 빼고 적으세요"
     if error.type_name == "SCHEMAV_ELEMENT_CONTENT":
         return line + _content_problem(element, error.message)
     name = _localname(element.tag)
@@ -643,7 +644,9 @@ def _stock_of(workpiece, setups, warnings):
         return None
     in_setups = {_token(setup, "stock_origin") for setup in setups} - {None}
     origin = _token(box, "stock_origin")
-    if origin is None and len(in_setups) == 1:
+    if origin is None and not in_setups:
+        warnings.append("소재 원점(stock_origin)이 적혀 있지 않아 'corner'(윗면의 X · Y 가장 작은 모서리)로 봤습니다")
+    elif origin is None and len(in_setups) == 1:
         origin = in_setups.pop()
     elif in_setups - {origin}:
         warnings.append(f"소재 원점(stock_origin)이 자리마다 다릅니다. '{origin or 'corner'}' 로 봤습니다")
@@ -683,7 +686,10 @@ def read_plan(source) -> StepNcPlan:
         raise StepNcPlanError(f"{len(problems) - bool(dropped)}곳이 공정계획 규격에 맞지 않습니다.", _shortened(problems))
 
     workpiece, plan = root.find("workpiece"), root.find("work_plans/work_plan")
-    stock = _stock_of(workpiece, list(root.iter("setup")), warnings)
+    setups = list(root.iter("setup"))
+    if all(box.find("coordinate_mode") is None for box in (workpiece, *setups)):
+        warnings.append("좌표계(coordinate_mode)가 적혀 있지 않아 직교좌표(cartesian)로 봤습니다")
+    stock = _stock_of(workpiece, setups, warnings)
     return StepNcPlan(
         raw=raw, plan_xml_hash=canonical_sha256(raw)[:16], process_type=process_type,
         project_code=_token(workpiece, "project_code"),
@@ -957,6 +963,21 @@ def _bind_job(db, job, workplan, warnings):
     return True
 
 
+def plans_left_in_job(job):
+    """이 Job 이 따르던 계획의 파일이 XML/ 에서 없어졌을 때 거기 남아 있는 다른 계획 파일들의 경로. 그대로 있으면 빈 목록.
+
+    새 계획을 먼저 넣고 옛 파일을 나중에 지우면, 새 파일을 읽을 때는 앞 계획이 있어 Job 을 옮기지 않는다(_bind_job). 수집기가
+    지운 것을 알았을 때 이 파일들을 다시 읽으면 옮겨진다.
+    """
+    if not is_protected_plan(job.workplan) or not job.source_folder:
+        return []
+    folder = get_abs_raw_data_path(f"{job.source_folder}/{job_layout.XML_DIR}")
+    if not os.path.isdir(folder) or find_plan_file(folder, job.workplan.plan_xml_hash):
+        return []
+    paths = (os.path.join(folder, name) for name in sorted(os.listdir(folder)) if name.lower().endswith(".xml"))
+    return [path for path in paths if plan_hash_of(path)]
+
+
 def _shelve_other_plans(source_folder, plan_xml_hash):
     """보관소의 Job XML/ 에는 그 Job 이 따르는 계획만 남긴다. 다른 계획은 보관소의 부품 폴더(STEPNC_Plans/)로 옮긴다.
 
@@ -1220,9 +1241,10 @@ def plan_from_steps(steps, part=None, program_code=None, tool_specs=None):
     _add(workpiece, "its_id", "WP1")
     _add(workpiece, "project_code", part.get("project_code"))
     _add(workpiece, "part_name", part.get("part_name"))
+    _add(workpiece, "coordinate_mode", "cartesian")          # NC 파서는 직교좌표만 읽는다
     if all(part.get(f"stock_{axis}") for axis in _POINT):
         block = etree.SubElement(workpiece, "its_boundary_geometry", type="block")
-        _add(block, "stock_origin", part.get("stock_origin"))
+        _add(block, "stock_origin", part.get("stock_origin") or "corner")
         for axis in _POINT:
             _add(block, axis, part[f"stock_{axis}"])
     standard, material = part.get("material_standard"), part.get("material_code")

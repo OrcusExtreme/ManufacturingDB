@@ -84,29 +84,49 @@ class MachiningDataHandler(FileSystemEventHandler):
     def on_modified(self, event):
         if event.is_directory:
             return
-        if job_layout.is_ignored_file(event.src_path):
+        self._read_again(event.src_path)
+
+    def _read_again(self, path):
+        """내용이 바뀌었을 수 있는 파일이다. 이미 처리했다는 표시를 지우고 다시 넣는다."""
+        if job_layout.is_ignored_file(path):
             return
-        file_path_norm = os.path.normpath(event.src_path)
-        if file_path_norm in self.processed_files:
-            del self.processed_files[file_path_norm]
-        self.file_queue.put(event.src_path)
+        self.processed_files.pop(os.path.normpath(path), None)
+        self.file_queue.put(path)
+
+    def on_moved(self, event):
+        """폴더 안에서 파일 이름을 바꿨다 (다른 폴더로 옮기면 Windows 는 지우고 새로 만든 것으로 알린다).
+
+        새 이름은 고친 파일처럼 다시 읽고 옛 이름은 지운 파일처럼 본다. 엑셀처럼 임시 파일에 적은 뒤 이름을 바꿔 덮는 프로그램이
+        저장한 파일도 이렇게 온다. 폴더 이름을 바꾼 것은 여기서 다루지 않는다. 수집기를 다시 켤 때 새 폴더로 읽는다.
+        """
+        if event.is_directory or event.is_synthetic or not os.path.isfile(event.dest_path):
+            return
+        self.processed_files.pop(os.path.normpath(event.src_path), None)
+        self._read_again(event.dest_path)
+        folder = (self._rel_parts(event.src_path) or [])[:-1]
+        if folder and not job_layout.is_ignored_file(event.src_path):
+            self.delete_queue.put(tuple(folder))
+
+    @staticmethod
+    def _rel_parts(path):
+        """감시 폴더(machining_raw_data) 아래의 경로를 단계별로. 그 아래가 아니면 None."""
+        parts = os.path.normpath(path).split(os.sep)
+        try:
+            return [p for p in parts[parts.index("machining_raw_data") + 1:] if p]
+        except ValueError:
+            return None
 
     def on_deleted(self, event):
         path_norm = os.path.normpath(event.src_path)
-        if path_norm in self.processed_files:
-            del self.processed_files[path_norm]
+        self.processed_files.pop(path_norm, None)
 
         # 운영체제가 만들었다 지우는 부수 파일(desktop.ini 등)은 수집도 안 하므로
         # 사라져도 복원할 것이 없다. 수집 쪽과 같은 기준으로 여기서도 먼저 거른다.
         if not event.is_directory and job_layout.is_ignored_file(path_norm):
             return
 
-        # machining_raw_data 하위 경로 분석
-        parts = path_norm.split(os.sep)
-        try:
-            raw_idx = parts.index("machining_raw_data")
-            rel_parts = [p for p in parts[raw_idx + 1:] if p]
-        except ValueError:
+        rel_parts = self._rel_parts(path_norm)
+        if rel_parts is None:
             return
 
         # 아래 판단은 '경로 깊이'로 프로젝트/부품/Job 단계를 가른다. 그래서 지워진 것이
@@ -151,6 +171,7 @@ class MachiningDataHandler(FileSystemEventHandler):
     def _auto_restore(self, pending_parts):
         """모아 둔 삭제 대상들을 세션 하나로 판정하고, Job 마다 · 공정계획이 있는 부품마다 한 번만 복원한다."""
         from DB.database import SessionLocal
+        from parsers.stepnc_xml_parser import plans_left_in_job
         from recovery_engine import restore_part_stepnc_plans, restore_single_job_to_raw_data
 
         db = SessionLocal()
@@ -192,6 +213,14 @@ class MachiningDataHandler(FileSystemEventHandler):
                             for root_d, _, files in os.walk(dest_dir):
                                 for f in files:
                                     self._mark_processed(os.path.normpath(os.path.join(root_d, f)))
+                    continue
+
+                left = plans_left_in_job(job)
+                if left:
+                    print(f"\n[공정계획] {sf} 이(가) 따르던 계획 파일이 없어져, 남아 있는 계획을 다시 읽습니다: "
+                          f"{', '.join(os.path.basename(path) for path in left)}")
+                    for path in left:
+                        self._read_again(path)
 
             for part_code in sorted(plan_parts):
                 try:

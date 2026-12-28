@@ -199,7 +199,7 @@ def _plan_xml_files(plans):
             try:
                 plan = export_file(db, int(row['workplan_id']))
             except StepNcPlanError as e:
-                problems.append(f"{row['program_code']} (ID {row['workplan_id']}): {e.summary}")
+                problems.append(f"{row['program_code']} (ID {row['workplan_id']}): {' '.join([e.summary, *e.problems])}")
                 continue
             files.append((_temp_file(plan.content, plan.file_name),
                           f"{row['project_name']}/{row['part_name']}/{job_layout.STEPNC_DIR}/{plan.file_name}"))

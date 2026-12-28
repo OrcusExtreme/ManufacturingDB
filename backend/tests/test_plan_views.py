@@ -345,6 +345,17 @@ def test_what_cannot_be_written_is_told(shop):
     assert shop.downloads == {"O1234.nc": NC_TEXT.encode()}
 
 
+def test_what_is_wrong_with_a_plan_is_told(shop):
+    """NC 로 만든 계획에 형식에 맞지 않는 값이 있다. 예전에는 '형식에 맞지 않습니다' 까지만 적고 어디가 틀렸는지는 버렸다."""
+    shop.put(f"{FOLDER}/NC/O1234.nc", NC_TEXT)
+    with shop.engine.begin() as conn:
+        conn.execute(text("UPDATE workingstep SET spindle_speed = -5"))
+    screen = Screen(_download_page)
+    screen.do(screen.at.checkbox(key="dc_with_generated").check())
+    told = screen.click("dc_btn_scope").says("뺀 것이 있습니다", "warning")
+    assert "O1234.nc (ID 1): " in told and "rot_speed: 0 이상이어야 합니다 (지금 '-5.0')" in told
+
+
 def test_plan_and_machine_xml_are_different_kinds(shop):
     shop.put(f"{FOLDER}/XML/plan.xml", PLAN)
     shop.put(f"{FOLDER}/XML/machine.xml", XML_LATE)

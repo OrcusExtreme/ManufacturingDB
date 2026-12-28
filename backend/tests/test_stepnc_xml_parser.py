@@ -392,11 +392,52 @@ def test_stock_origin_may_come_from_the_setup():
                 etree.SubElement(setup, "stock_origin").text = value
         return change
     read = lambda *c: (lambda p: (p.stock[3], len(p.warnings)))(sp.read_plan(changed(*c)))    # noqa: E731
-    assert read(remove(origin)) == ("corner", 0)
+    assert read(remove(origin)) == ("corner", 1)                                           # 어디에도 없으면 알린다
     assert read(remove(origin), setups("center", "center")) == ("center", 0)
     assert read(remove(origin), setups("center", "corner")) == ("corner", 1)
     assert read(setups("corner")) == ("corner", 0)
     assert read(setups("center")) == ("corner", 1)                                         # 소재에 적힌 것이 먼저다
+
+
+def test_an_unstated_coordinate_system_is_told(shop, capsys):
+    """좌표계와 소재 원점은 적지 않아도 받지만, 무엇으로 봤는지 알린다. 예전에는 아무 말 없이 직교좌표 · corner 로 봤다."""
+    mode, origin = "workpiece/coordinate_mode", "workpiece/its_boundary_geometry/stock_origin"
+    def in_setup(root):
+        etree.SubElement(next(root.iter("setup")), "coordinate_mode").text = "cartesian"
+    told = lambda *c: sp.read_plan(changed(*c)).warnings                                    # noqa: E731
+    assert told() == told(remove(mode), in_setup) == []                                     # 셋업에 적어도 된다
+    [no_mode], [no_origin] = told(remove(mode)), told(remove(origin))
+    assert "coordinate_mode" in no_mode and "cartesian" in no_mode and "stock_origin" in no_origin and "'corner'" in no_origin
+    assert told(remove(mode), remove(origin)) == [no_mode, no_origin]
+    assert told(remove("workpiece/its_boundary_geometry")) == []                            # 소재 크기가 없으면 원점도 볼 것이 없다
+    shop.put(f"{PLANS}/a.xml", changed(remove(mode), remove(origin)))
+    out = capsys.readouterr().out
+    assert f"[확인 필요] {no_mode}" in out and f"[확인 필요] {no_origin}" in out
+    shop.rescan()
+    assert "[확인 필요]" not in capsys.readouterr().out                                      # 켤 때마다 다시 적지는 않는다
+
+
+def test_a_plan_made_from_nc_states_its_coordinate_system():
+    """NC 로 만든 XML 을 고쳐 계획으로 다시 넣는 사람이 좌표계를 따로 적지 않아도 된다."""
+    part = {"stock_x": 10.0, "stock_y": 20.0, "stock_z": 5.0}
+    steps = parse_nc_cutting_conditions(NC_TEXT, tools={6: {"diameter": 12.0}}, stock=STOCK)
+    for origin, written in ((None, "corner"), ("center", "center")):
+        root = sp.plan_from_steps(steps, {**part, "stock_origin": origin}, "O1234")
+        assert root.findtext("workpiece/coordinate_mode") == "cartesian"
+        assert root.findtext("workpiece/its_boundary_geometry/stock_origin") == written
+        del root.attrib["generated_from"]
+        assert sp.read_plan(etree.tostring(root)).warnings == []
+
+
+@pytest.mark.parametrize("place, tag", [(".", "workpiece"), ("workpiece", "its_id"), ("operations/*", "tool_num")])
+def test_a_tag_with_a_namespace_is_named(place, tag):
+    """접두어를 쓴 태그(<x:note>)는 안내를 만들다 XPathEvalError 로 멈췄다."""
+    def change(root):
+        root.find(place).append(etree.Element(f"{{urn:x}}{tag}", nsmap={"x": "urn:x"}))
+    with pytest.raises(sp.StepNcPlanError) as caught:
+        sp.read_plan(changed(change))
+    [problem] = caught.value.problems
+    assert problem.endswith(f"<{tag}> 에 이름공간(xmlns)이 붙어 있습니다. 접두어와 xmlns 를 빼고 적으세요")
 
 
 def test_optional_plan_values():
@@ -1404,12 +1445,15 @@ def test_changing_the_stock_counts_the_plans_left_alone(shop):
 def test_upload_screen_tells_how_many_plans_were_left_alone(shop):
     pytest.importorskip("streamlit")
     sys.path.insert(0, os.path.join(os.path.dirname(backend_dir), "frontend"))
-    from components.data_upload import _kept_text, _save_part_stock
+    from components.data_upload import _save_part_stock, _stock_saved_text
     shop.put(*JOB_FILES["nc"])
     shop.put(f"{PLANS}/a.xml", PLAN)
     assert _save_part_stock("Synth", "Part", (150.0, 101.0, 28.0, "corner")) == (True, 1, 1)
     assert _save_part_stock("Synth", "Part", (150.0, 101.0, 28.0, "corner")) == (False, 0, 0)
-    assert "1개" in _kept_text(1) and _kept_text(0) == ""
+    stock = (150.0, 101.0, 28.0, "corner")
+    assert _stock_saved_text(stock, 1, 1).endswith("(Workplan 1개, 공정계획 XML 로 만든 1개는 그대로).")
+    assert _stock_saved_text(stock, 2, 0).endswith("(Workplan 2개).")
+    assert _stock_saved_text(stock, 0, 0) == "소재 크기를 150 × 101 × 28 mm (corner) 로 저장했습니다."
 
 
 # ---------------------------------------------------------------------------
@@ -1554,7 +1598,7 @@ def test_rows_left_by_older_versions_can_be_exported():
         [["F1"], ["F1"], ["F_WS03"], ["F_WS04"], ["F2"], [], []]
     assert [r.findtext("tool_num") for r in root.iter("tool_reference")] == ["6"] * 5 + [None, "0"]
     assert root.findtext("operations/unclassified_operation[6]/operation_label") == "PROBE"
-    assert [child.tag for child in root.find("workpiece")] == ["its_id"]                     # 다 알지 못하는 소재는 적지 않는다
+    assert [child.tag for child in root.find("workpiece")] == ["its_id", "coordinate_mode"]    # 다 알지 못하는 소재는 적지 않는다
 
 
 def test_what_cannot_be_exported(shop):

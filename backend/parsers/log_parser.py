@@ -6,7 +6,7 @@ from DB.database import SessionLocal
 from DB.models import MachineLog, LogFileArchive
 from vault_manager import archive_file
 
-# CNC 1Hz 로그를 구분하기 위한 헤더 표식.
+# CNC 상태 로그를 구분하기 위한 헤더 표식.
 # 같은 Job 폴더에는 CNC 로그 말고도 .log 확장자를 쓰는 파일이 떨어질 수 있다
 # (실제로 NI TDMS 라이브러리가 "TDS Exception in Initialize..." 오류를 UTF-16 .log 로 남긴다).
 # 그런 파일을 그대로 받아들이면 log_file_archive.log_raw_path 가 엉뚱한 파일을 가리키고
@@ -16,7 +16,7 @@ CNC_LOG_SIGNATURE_COLUMNS = {'cls', 'crpm', 'cfr', 'ctime', 'cut'}
 
 
 def looks_like_cnc_log(fieldnames):
-    """csv 리더가 읽은 헤더가 CNC 1Hz 로그의 것인지 판단한다."""
+    """csv 리더가 읽은 헤더가 CNC 상태 로그의 것인지 판단한다."""
     columns = {(name or '').strip().lower() for name in (fieldnames or [])}
     return CNC_LOG_REQUIRED_COLUMNS <= columns and bool(columns & CNC_LOG_SIGNATURE_COLUMNS)
 
@@ -273,7 +273,7 @@ def parse_log(file_path, job_id):
         fieldnames, rows = read_log_rows(file_path)
         if rows is None:
             preview = ", ".join(fieldnames[:5]) or "(헤더 없음)"
-            print(f"    - [건너뜀] CNC 1Hz 로그 형식이 아니라 무시합니다 "
+            print(f"    - [건너뜀] CNC 상태 로그 형식이 아니라 무시합니다 "
                   f"({os.path.basename(file_path)} / 열: {preview})")
             return False
 

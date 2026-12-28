@@ -495,26 +495,60 @@ def rank_nc_files(paths, program=None):
     return sorted(paths, key=rank) if len(paths) > 1 else list(paths)
 
 
-def job_nc_files(job, program=None, in_vault=True):
+def job_nc_files(job, program=None, in_vault=True, folder=None):
     """그 Job 폴더에 있는 NC 파일 경로들. 기준 NC 가 맨 앞이다 (rank_nc_files).
 
-    in_vault: 원본 폴더에 NC 가 없거나 그 프로그램의 NC 가 없으면 보관소의 Job 폴더를 본다. 원본에서 기준 NC 만 지워졌다고
-    남은 프로브 매크로로 바꾸지 않는다.
+    in_vault: 원본 폴더에 NC 가 없거나, 다른 프로그램의 NC 나 백업뿐이면 보관소의 Job 폴더를 본다. 원본에서 기준 NC 만
+    지워졌다고 남은 프로브 매크로나 이전 판으로 바꾸지 않는다.
+    folder: 원본 Job 폴더를 이미 알 때 (장비 XML 파서). 처음 보는 폴더라 Job 이 아직 없어도(None) 그 폴더에서 고른다.
     """
     import vault_layout
     from vault_manager import get_abs_raw_data_path
 
-    if job is None or not job.source_folder:
+    source = job.source_folder if job is not None else None
+    if folder is None and not source:
         return []
     def look(folder):
         return rank_nc_files(job_layout.find_files(folder, job_layout.NC_DIR, (".nc",)), program)
 
-    found = look(get_abs_raw_data_path(job.source_folder))
-    if in_vault and (not found or _nc_match(found[0], program) == 2):
-        kept = look(vault_layout.job_dir_abs(job.source_folder))
-        if kept and (not found or _nc_match(kept[0], program) < 2):
+    found = look(folder or get_abs_raw_data_path(source))
+    other = not found or _nc_match(found[0], program) == 2
+    if in_vault and source and (other or is_stale_nc(found[0])):
+        kept = look(vault_layout.job_dir_abs(source))
+        if kept and (not found or (_nc_match(kept[0], program) < 2 and (other or not is_stale_nc(kept[0])))):
             return kept
     return found
+
+
+def is_nc_of_job(job, archive):
+    """Workplan 에 저장된 NC 가 이 Job 의 것인지.
+
+    NC 로 만든 Workplan 은 NC 의 내용이 곧 신원이라 늘 그렇다. 공정계획은 여러 Job 이 함께 쓰고 저장된 NC 는 그중 한
+    Job 의 것이다. 다른 Job 의 NC 를 넣으면 다시 수집할 때 그 Job 의 가공 구간이 엉뚱한 NC 로 판별된다.
+    """
+    if not is_protected_plan(job.workplan):
+        return True
+    used = (job.machining_window or {}).get("nc_sha256")
+    if used:
+        return used == archive.nc_file_sha256
+    return (archive.nc_raw_path or "").lower().startswith(f"{job.source_folder}/".lower())
+
+
+def job_nc_content(db, job):
+    """이 Job 의 기준 NC 내용: 자기 폴더(원본 · 보관소) -> DB 에 저장된 NC (이 Job 의 것일 때만). 없으면 None."""
+    from DB.models import WorkplanFileArchive
+
+    for path in job_nc_files(job, job_program(job))[:1]:
+        return _read(path)
+    archive = db.query(WorkplanFileArchive).filter_by(workplan_id=job.workplan_id).first()
+    return archive.nc_file_content if archive is not None and is_nc_of_job(job, archive) else None
+
+
+def nc_rel_path(path):
+    """NC 경로 칸에 적는 RAW_DATA_ROOT 기준 상대경로. 보관소는 원본 폴더와 같은 자리에 같은 이름으로 두므로, 보관소의 NC 도
+    원본의 자리로 적는다."""
+    from vault_manager import VAULT_ROOT, get_rel_raw_data_path, is_inside_vault
+    return os.path.relpath(path, VAULT_ROOT).replace("\\", "/") if is_inside_vault(path) else get_rel_raw_data_path(path)
 
 
 def _read(path):
@@ -525,6 +559,17 @@ def _read(path):
 def nc_content_hash(content):
     """workplan.nc_hash 에 적는 값: NC 내용의 MD5 앞 8자리. 이름이 같고 내용이 다른 NC 를 가린다."""
     return hashlib.md5(content).hexdigest()[:8]
+
+
+def store_nc(archive, path, content):
+    """NC 원본(자리 · 내용 · 해시)을 Workplan 의 아카이브에 적는다. 큰 파일은 내용을 빼고 적는다 (보관소에 있다)."""
+    from integrity import sha256_bytes
+
+    archive.nc_raw_path = nc_rel_path(path)
+    archive.nc_file_sha256 = sha256_bytes(content)
+    archive.nc_file_content = content if len(content) <= NC_BLOB_LIMIT else None
+    if archive.nc_file_content is None:
+        print("    - [알림] NC 파일이 15MB를 초과하여 DB 내부 저장을 생략합니다.")
 
 
 def link_job_nc(db, job, arrived=None):
@@ -538,9 +583,7 @@ def link_job_nc(db, job, arrived=None):
     공정계획에 연결된 Job(attach_job_nc 가 한다)이나 NC 가 없는 Job 이면 (None, False). flush 까지만 한다.
     """
     from file_archive import get_or_create_workplan_archive
-    from integrity import sha256_bytes
     from parsers.nc_parser import nc_program_name
-    from vault_manager import VAULT_ROOT, get_rel_raw_data_path, is_inside_vault
 
     if job.workplan is None or is_protected_plan(job.workplan):
         return None, False
@@ -554,20 +597,14 @@ def link_job_nc(db, job, arrived=None):
         # 프로그램을 아직 모르면 NC 첫머리의 이름(<O1110.NC>)을 임시로 쓴다. 최종 근거는 TDMS 의 CNC-ProgramName 이다
         # (tdms_visualizer 가 맞춘다). 파일 이름은 장비가 붙인 이름이 50자를 넘을 수 있어 첫머리에 없을 때만 쓴다.
         program = (nc_program_name(content) or os.path.splitext(os.path.basename(path))[0])[:50]
-    # 다른 경로 칸처럼 RAW_DATA_ROOT 기준 상대경로로 적는다. 보관소는 원본 폴더와 같은 자리에 같은 이름으로 둔다
-    rel = os.path.relpath(path, VAULT_ROOT).replace("\\", "/") if is_inside_vault(path) else get_rel_raw_data_path(path)
-    workplan = adopt_workplan_identity(db, job, program_code=program, nc_hash=nc_content_hash(content), nc_file_path=rel)
+    workplan = adopt_workplan_identity(db, job, program_code=program, nc_hash=nc_content_hash(content),
+                                       nc_file_path=nc_rel_path(path))
 
     archive = get_or_create_workplan_archive(db, workplan.workplan_id)
-    sha256 = sha256_bytes(content)
-    changed = archive.nc_file_sha256 != sha256
-    if len(content) > NC_BLOB_LIMIT:
-        print("    - [알림] NC 파일이 15MB를 초과하여 DB 내부 저장을 생략합니다.")
-    archive.nc_raw_path = rel
-    archive.nc_file_content = content if len(content) <= NC_BLOB_LIMIT else None
-    archive.nc_file_sha256 = sha256
+    before = archive.nc_file_sha256
+    store_nc(archive, path, content)
     db.flush()
-    return path, changed
+    return path, archive.nc_file_sha256 != before
 
 
 def _mention_other_versions(files, content, program):
@@ -592,7 +629,7 @@ def attach_job_nc(db, job):
     """
     from file_archive import get_or_create_workplan_archive
     from integrity import sha256_bytes
-    from vault_manager import get_rel_raw_data_path, rel_under_raw_data
+    from vault_manager import rel_under_raw_data
 
     if not is_protected_plan(job.workplan):
         return False
@@ -607,12 +644,7 @@ def attach_job_nc(db, job):
             print(f"    - [확인 필요] 공정계획 Workplan {job.workplan_id} 에 붙은 NC({archive.nc_raw_path})와 이 Job 의 "
                   f"NC({os.path.basename(path)})가 다릅니다. 계획의 NC 는 그대로 두고, 이 Job 의 TDMS 는 자기 NC 로 맞춥니다.")
         return False
-    archive.nc_raw_path = get_rel_raw_data_path(path)
-    archive.nc_file_sha256 = sha256
-    if len(content) <= NC_BLOB_LIMIT:
-        archive.nc_file_content = content
-    else:
-        print("    - [알림] NC 파일이 15MB를 초과하여 DB 내부 저장을 생략합니다.")
+    store_nc(archive, path, content)
     db.flush()
     return True
 

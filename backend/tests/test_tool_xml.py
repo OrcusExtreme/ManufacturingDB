@@ -199,6 +199,7 @@ def test_rows_that_cannot_be_written(cells, problems):
     ("cutter_diameter", Decimal("-1"), "0 이상의 숫자여야 합니다 ('-1')"),
     ("hand_of_cut", "UP", "RIGHT / LEFT / NEUTRAL 중 하나여야 합니다 ('UP')"),
     ("tool_code", "T100", "T번호 형식이 아닙니다 ('T100', 예: T06). 미장착이면 비워 두세요"),
+    ("tool_code", "T00", "0번은 공구가 없다는 뜻이라 쓸 수 없습니다 ('T00', T01 ~ T99). 미장착이면 비워 두세요"),
 ])
 def test_values_outside_the_schema_are_rejected_with_the_cell_name(column, value, why):
     """CSV 검사를 거치지 않고 SQL 로 직접 고친 값. 까닭은 CSV 검사와 같은 문장이다."""
@@ -261,6 +262,23 @@ SIZE = "<geometry><cutter_diameter>12</cutter_diameter><number_of_teeth>3</numbe
     ([_tool("endmill", SIZE), _tool("endmill", SIZE, code="T6")],
      ["8행 tool_code: T06 가 4행에도 있습니다"]),
     ([_tool("laser", SIZE)], ["3행 <laser>: 정해 둔 공구 태그가 아닙니다 (iso14649_class 를 소문자로 적은 이름이어야 합니다)"]),
+    ([_tool("endmill", SIZE, code="T00")],
+     ["4행 tool_code: 0번은 공구가 없다는 뜻이라 쓸 수 없습니다 ('T00', T01 ~ T99). 미장착이면 비워 두세요"]),
+    ([_tool("endmill", SIZE, "<technology><tool_material>None</tool_material>", "<coating_type>None</coating_type></technology>",
+            '<shopfloor><memo> "[]" </memo></shopfloor>')],
+     ["6행 tool_material: 값이 아니라 프로그램이 적은 빈 값입니다 ('None'). 모르는 값이면 비워 두세요",
+      "7행 coating_type: 값이 아니라 프로그램이 적은 빈 값입니다 ('None'). 모르는 값이면 비워 두세요. 코팅이 없는 공구면 "
+      "Uncoated 로 적습니다",
+      "8행 memo: 값이 아니라 프로그램이 적은 빈 값입니다 ('\"[]\"'). 모르는 값이면 비워 두세요"]),
+    ([_tool("endmill", SIZE, "<assembly>", "<holder_type>None</holder_type></assembly>")],
+     ["7행 holder_type: 값이 아니라 프로그램이 적은 빈 값입니다 ('None'). 모르는 값이면 태그를 지우세요"]),
+    # 이름공간을 쓴 태그. 접두어가 있으면 XSD 오류의 경로에도 접두어가 들어 있어, 안내를 만들다 XPathEvalError 로 멈췄다
+    ([_tool("endmill", SIZE, '<x:note xmlns:x="urn:x">1</x:note>')],
+     ["6행 note: 이름공간(xmlns)이 붙은 태그는 받지 않습니다. 접두어와 xmlns 를 빼고 적으세요"]),
+    ([_tool("endmill", SIZE.replace("</geometry>", '\n<p:helix_angle xmlns:p="urn:x"><p:a/></p:helix_angle></geometry>'))],
+     ["6행 helix_angle: 이름공간(xmlns)이 붙은 태그는 받지 않습니다. 접두어와 xmlns 를 빼고 적으세요"]),
+    ([_tool("endmill", SIZE, '<note xmlns="urn:x">1</note>')],
+     ["6행 note: 이름공간(xmlns)이 붙은 태그는 받지 않습니다. 접두어와 xmlns 를 빼고 적으세요"]),
     ([_tool("unknown_tool", code=None, domain="UNKNOWN")],
      ["3행 <unknown_tool>: 값이 하나도 없는 공구입니다. 아는 값을 적거나 태그를 지우세요"]),
     # 앞의 공구가 틀려도 뒤의 공구까지 모두 본다
@@ -269,7 +287,8 @@ SIZE = "<geometry><cutter_diameter>12</cutter_diameter><number_of_teeth>3</numbe
       "8행 number_of_teeth: 0 이상의 정수여야 합니다 ('3.5')",
       "12행 cutter_diameter: 0 이상의 숫자여야 합니다 ('-1')"]),
 ], ids=["드릴의 코너R", "페이스밀의 선단각", "프로브의 재질", "솔리드의 인서트", "분류 없는 장착 공구", "묶음이 틀림", "칸 중복",
-        "묶음 중복", "장착 공구의 직경", "None", "빈 태그", "자릿수", "T번호 중복", "모르는 태그", "빈 공구", "여러 공구"])
+        "묶음 중복", "장착 공구의 직경", "None", "빈 태그", "자릿수", "T번호 중복", "모르는 태그", "T00", "글자 칸의 None",
+        "확장 영역의 None", "이름공간 접두어", "묶음 안의 이름공간", "기본 이름공간", "빈 공구", "여러 공구"])
 def test_wrong_files_are_refused_with_every_line(tools, problems):
     data = _catalog(*tools)
     with pytest.raises(ToolMasterError) as caught:

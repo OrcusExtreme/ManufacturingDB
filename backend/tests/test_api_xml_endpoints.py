@@ -162,6 +162,15 @@ def test_one_tool(shop):
     assert get("/tools/abc/xml").status == 422 and "spec_xml" not in get(f"/tools/{ids['T10']}").json
 
 
+@pytest.mark.parametrize("code, status", [("T06", 200), ("T6", 200), ("t6", 200), ("6", 200), ("T07", 404), ("T6_10", 404), ("0", 404)])
+def test_a_tool_by_its_number(shop, code, status):
+    """주소의 T번호는 T1 처럼 0 을 빼고 적어도 된다 (NC 코드가 그렇게 적는다). 예전에는 T06 이라고 적어야만 찾았다."""
+    answer = get(f"/tools/by-code/{code}")
+    assert answer.status == status
+    if status == 200:
+        assert answer.json["tool_code"] == "T06"
+
+
 def test_a_tool_whose_xml_is_missing_is_written_from_its_numbers(shop):
     with shop.engine.begin() as conn:
         conn.execute(text("UPDATE tool SET spec_xml = NULL, cutter_diameter = 7.5 WHERE tool_code = 'T06'"))

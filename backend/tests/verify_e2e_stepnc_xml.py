@@ -11,9 +11,10 @@ AppTest 로 그려서 고르고 누른다. 시험용 부품(E2E_STEPNC_PART)을 
 
 검사 항목
   1. DB 구조: 더 붙일 컬럼이 없고 tool 의 컬럼 순서가 models.py 와 같다. 모든 공구의 spec_xml 이 규격에 맞고 제원과 같다
-  2. 공구 마스터 XML 을 감시 폴더에 놓으면 반영되고, 원래 파일을 놓으면 원래대로 돌아온다
+  2. 공구 마스터 XML 을 감시 폴더에 놓으면(엑셀처럼 임시 파일의 이름을 바꿔 저장해도) 반영되고, 원래 파일을 놓으면 원래대로 돌아온다
   3. 공정계획을 화면에서 등록하면 Job 없이도 계층형 마스터 데이터에 나온다. 틀린 파일은 등록되지 않는다
-  4. 등록된 계획과 TDMS 만으로 Job 을 만들고(NC 없음), 그 Job 의 계획을 바꾼다. 연결은 수집기가 한다
+  4. 등록된 계획과 TDMS 만으로 Job 을 만들고(NC 없음), 그 Job 의 계획을 바꾼다. 연결은 수집기가 한다. 파일 탐색기에서 새 계획을
+     먼저 넣고 옛 파일을 지우거나, 이름을 바꿔 덮어 저장해도 다시 켜지 않고 알아챈다
   5. NC 로 만든 Job 은 예전처럼 NC 에서 워킹스텝을 얻고, 내보낸 XML 이 규격에 맞는다. 계획의 XML 은 올린 파일과 바이트까지 같다
   6. 부품을 DB 와 폴더에서 모두 지우고 보관소로 되돌리면, 수집기가 같은 계획 · 같은 연결 · 같은 워킹스텝을 다시 만든다
   7. 시험용 부품을 지우면 원래 있던 행과 파일이 시작 때와 같다
@@ -343,8 +344,9 @@ class EndToEnd:
                                        lambda: self.rows("SELECT COUNT(*) FROM tool WHERE memo = 'E2E_STEPNC 시험'") == [(1,)]
                                        and self.tools(but=changed_only) == rest),
                                       ("원래 파일을 놓으면 원래대로", catalog, lambda: self.tools() == before)):
-                with open(path, "wb") as f:
+                with open(path + ".새로", "wb") as f:
                     f.write(data)
+                os.replace(path + ".새로", path)              # 엑셀과 여러 편집기가 이렇게 저장한다
                 # 정본까지 쓴 뒤에 다음 파일을 놓는다. 수집기는 정본보다 오래된 파일을 반영하지 않는다
                 check(label, until(lambda: done() and self.kept_tools() == tool_inserter.export_tool_master_xml()))
         finally:
@@ -373,7 +375,11 @@ class EndToEnd:
         check("계획 둘이 Job 없이 남아 있음 (수집기가 다시 읽어도 하나씩)",
               {(p[0], p[1], p[2], len(p[3])) for p in found} == {("O1234", h, "STEPNC_XML", 0) for h in (self.plan_hash, self.revised_hash)}
               and len(found) == 2, [p[:4] for p in found])
-        check("워킹스텝이 계획의 값", all(p[4] for p in found))
+        from parsers.stepnc_xml_parser import STEP_COLUMNS, read_plan
+        planned = {f"XML:{plan.plan_xml_hash}": [step["feed_rate"] for step in plan.steps]
+                   for plan in (read_plan(self.inputs[name]) for name in (PLAN_FILE, REVISED_FILE))}
+        feeds = {p[1]: [step[STEP_COLUMNS.index("feed_rate")] for step in p[4]] for p in found}
+        check("워킹스텝이 계획의 값", feeds == planned and all(planned.values()), feeds)
         stored = {f"{PROJECT}/{PART}/STEPNC_Plans/{name}": hashlib.sha256(self.inputs[name]).hexdigest() for name in (PLAN_FILE, REVISED_FILE)}
         check("감시 폴더와 보관소에 올린 파일 그대로", all({k: v for k, v in tree(root).items() if k.startswith(PROJECT)} == stored
                                                 for root in (self.raw, self.vault)))
@@ -431,6 +437,7 @@ class EndToEnd:
         [box] = [c for c in screen.at.checkbox if c.key.startswith("dl_plan_swap")]
         screen.do(box.check()).click("btn_submit_upload")
         check("계획을 바꾸면 수집기가 연결을 옮김", until(lambda: self.job_hash(self.job) == self.revised_hash))
+        self.swap_by_hand(os.path.join(self.raw, *self.job.split("/"), "XML"))
 
         print("\n[5] NC 로 만든 Job 과 내보내기")
         import parsers.stepnc_xml_parser as sp
@@ -453,6 +460,24 @@ class EndToEnd:
               and [[plain(v) for v in row] for row in stored] == [[step[c] for c in kept] for step in sp.steps_from_plan(root)])
         self.api(workplan_id, exported.content)
 
+    def swap_by_hand(self, folder):
+        """화면을 쓰지 않고 Job 폴더의 계획을 바꾼다. 끝나면 폴더도 연결도 처음과 같다."""
+        kept, other = os.path.join(folder, REVISED_FILE), os.path.join(folder, "바꿀 계획.xml")
+        with open(other, "wb") as f:
+            f.write(self.inputs[PLAN_FILE])
+        time.sleep(4)
+        check("새 계획을 먼저 넣으면 연결은 그대로", self.job_hash(self.job) == self.revised_hash, self.job_hash(self.job))
+        os.remove(kept)
+        check("이어서 옛 파일을 지우면 연결을 옮김", until(lambda: self.job_hash(self.job) == self.plan_hash), self.job_hash(self.job))
+        with open(other + ".새로", "wb") as f:
+            f.write(self.inputs[REVISED_FILE])
+        os.replace(other + ".새로", other)
+        check("이름을 바꿔 덮어 저장한 계획을 읽음", until(lambda: self.job_hash(self.job) == self.revised_hash), self.job_hash(self.job))
+        os.rename(other, kept)
+        time.sleep(4)
+        check("이름만 바꾸면 연결은 그대로이고 옛 이름의 사본이 생기지 않음",
+              self.job_hash(self.job) == self.revised_hash and os.listdir(folder) == [REVISED_FILE], os.listdir(folder))
+
     def api(self, nc_workplan, nc_xml):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -471,7 +496,7 @@ class EndToEnd:
             check("API: 계획의 XML 은 올린 파일과 바이트까지 같음",
                   get(f"/workplans/{self.workplan_id(self.revised_hash)}/xml") == self.inputs[REVISED_FILE])
             check("API: NC Workplan 의 XML 은 화면과 같음", get(f"/workplans/{nc_workplan}/xml") == nc_xml)
-            check("API: 공구 마스터 XML", get("/tools/export/xml") == tool_inserter.export_tool_master_xml(natural_order=True))
+            check("API: 공구 마스터 XML", get("/tools/export/xml") == tool_inserter.export_tool_master_xml())
         finally:
             server.stop()
             self.logs += server.lines

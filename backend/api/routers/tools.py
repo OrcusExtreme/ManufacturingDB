@@ -6,6 +6,7 @@ from DB.database import get_db
 from DB.models import Tool
 from api.serializers import attachment, model_to_dict
 from natural_sort import natural_sorted
+from tool_codes import canonical_tool_code
 
 router = APIRouter(tags=["Tools"])
 XML_TYPE = "application/xml; charset=utf-8"
@@ -90,12 +91,8 @@ def get_tool(tool_id: int, db: Session = Depends(get_db)):
 @router.get("/tools/by-code/{tool_code}")
 def get_tool_by_code(tool_code: str, db: Session = Depends(get_db)):
     """매거진 포트 T번호(예: T06, T1)로 공구를 조회합니다."""
-    # 표준화 처리: 숫자로 들어올 경우 T06 형식 맞춤 지원
-    clean_code = tool_code.upper().strip()
-    if clean_code.isdigit():
-        clean_code = f"T{int(clean_code):02d}"
-
-    tool = db.query(Tool).filter(Tool.tool_code == clean_code).first()
+    code = canonical_tool_code(tool_code)           # T1 · t01 · 1 을 모두 저장 표기(T01)로 맞춘다. 번호가 아니면 None
+    tool = db.query(Tool).filter(Tool.tool_code == code).first() if code else None
     if not tool:
         raise HTTPException(status_code=404, detail=f"공구 번호 '{tool_code}'를 찾을 수 없습니다.")
     return model_to_dict(tool)

@@ -14,11 +14,13 @@ import os
 import shutil
 import stat
 import sys
+import time
 import tracemalloc
 import zipfile
 
 import pytest
 from watchdog.events import DirDeletedEvent, FileDeletedEvent
+from watchdog.observers import Observer
 
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for path in (backend_dir, os.path.dirname(os.path.abspath(__file__))):
@@ -34,7 +36,7 @@ import recovery_engine
 import restore_from_vault
 import tool_inserter
 import vault_layout
-from DB.models import CadFileArchive, Job, JobFileArchive, Part, Workplan, WorkplanFileArchive
+from DB.models import CadFileArchive, Job, JobFileArchive, Part, Tool, Workplan, WorkplanFileArchive
 from integrity import sha256_bytes
 from test_iso14649_plan_schema import PLAN_SAMPLE
 from test_pipeline_two_files import NC_TEXT, TDMS_NAME, XML_LATE, build_rows
@@ -459,6 +461,175 @@ def test_a_failed_restore_does_not_stop_the_others(filled, monkeypatch, capsys):
     assert set(tree(filled.raw)) == {PLAN_ONLY, "Second/Next/STEPNC_Plans/n.xml"}
     out = capsys.readouterr().out
     assert "다른 프로그램이 쓰는 중" in out and "디스크" in out
+
+
+# ---------------------------------------------------------------------------
+# 이름을 바꾼 파일 · 바꿔 넣은 계획
+# ---------------------------------------------------------------------------
+@pytest.fixture(params=["files first", "folders first"])
+def watched(shop, request):
+    """진짜 watchdog 을 붙인 감시 폴더. settle() 이 그동안 온 알림을 처리한다.
+
+    수집기는 새 파일과 지워진 폴더를 스레드 둘로 처리한다. 어느 쪽이 먼저여도 같아야 하므로 두 순서로 모두 돌린다.
+    """
+    waiting = {"file_queue": [], "delete_queue": []}
+    for name, got in waiting.items():
+        setattr(shop.handler, name, type("Queue", (), {"put": staticmethod(got.append)}))
+    files, folders = waiting.values()
+
+    def read_files():
+        while files:
+            shop.handler.handle_file(files.pop(0))
+
+    def restore_folders():
+        if folders:
+            pending = set(folders)
+            folders.clear()
+            shop.handler._auto_restore(pending)
+
+    def settle():
+        for _round in range(6):
+            before = None
+            while before != (len(files), len(folders)):         # 알림이 더 오지 않을 때까지
+                before = len(files), len(folders)
+                time.sleep(0.25)
+            if before == (0, 0):
+                return
+            for work in (read_files, restore_folders) if request.param == "files first" else (restore_folders, read_files):
+                work()
+        pytest.fail("알림이 끝나지 않는다")
+
+    observer = Observer()
+    observer.schedule(shop.handler, str(shop.raw), recursive=True)
+    observer.start()
+    shop.settle = settle
+    yield shop
+    observer.stop()
+    observer.join()
+
+
+def save_by_renaming(path, data):
+    """임시 파일에 적은 뒤 이름을 바꿔 덮는다. 엑셀과 여러 편집기가 이렇게 저장한다."""
+    path.with_name("A1B2C3D4").write_bytes(data)
+    os.replace(path.with_name("A1B2C3D4"), path)
+
+
+def test_a_file_saved_by_renaming_is_read(watched, capsys):
+    """예전에는 이름 바꾸기 알림을 받지 않아, 이렇게 저장한 파일은 수집기를 다시 켤 때까지 옛 내용이었다."""
+    plan, nc, tools = (at(watched.raw, rel) for rel in (f"{PLANS}/a.xml", f"{FOLDER}/NC/O1234.nc", "공구 마스터.xml"))
+    for path, data in ((plan, PLAN), (nc, NC_TEXT.encode()), (tools, open(TOOL_SAMPLE, "rb").read())):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    watched.settle()
+    assert watched.plans() == [("O1234", nc_hash(PLAN), "STEPNC_XML", ()), ("O1234.nc", job_manager.nc_content_hash(
+        NC_TEXT.encode()), "NC", (FOLDER,))]
+    capsys.readouterr()
+    makers = tools.read_bytes().replace(b"<manufacturer>", b"<manufacturer>New ")
+    for path, data in ((plan, REVISED), (nc, OTHER_NC.encode()), (tools, makers)):
+        save_by_renaming(path, data)
+    watched.settle()
+    assert watched.plans() == [("O1234", nc_hash(REVISED), "STEPNC_XML", ()), ("O1234.nc", job_manager.nc_content_hash(
+        OTHER_NC.encode()), "NC", (FOLDER,))]
+    with watched.Session() as db:
+        named = [t.manufacturer for t in db.query(Tool) if t.manufacturer]
+        assert named and all(name.startswith("New ") for name in named)
+    assert "복원 대상에서 제외" not in capsys.readouterr().out    # 임시 파일이 없어진 것을 가공 이력이 지워진 것으로 알리지 않는다
+
+
+@pytest.mark.parametrize("rel", [f"{PLANS}/a.xml", f"{FOLDER}/XML/a.xml"])
+def test_a_renamed_plan_is_followed_to_its_new_name(watched, rel):
+    """이름만 바꾼 계획: 원문 경로가 새 이름을 가리키고, 옛 이름의 사본을 되돌리지 않는다. 그 파일을 고치면 수정본이다."""
+    path = watched.write(rel, PLAN)
+    watched.settle()
+    before = watched.plans()
+    os.rename(path, path.replace("a.xml", "b.xml"))
+    watched.settle()
+    new = rel.replace("a.xml", "b.xml")
+    assert watched.plans() == before and set(tree(watched.raw)) == {new}
+    assert watched.archive(watched.ids()[0])["stepnc_xml_raw_path"] == new
+
+
+def test_a_plan_renamed_to_something_else_is_a_deleted_one(watched):
+    """부품 폴더의 계획을 .tmp 로 바꾸면 그 계획은 없어진 것이다. 지웠을 때와 같이 되돌린다."""
+    path = watched.write(f"{PLANS}/a.xml", PLAN)
+    watched.settle()
+    os.rename(path, path + ".tmp")
+    watched.settle()
+    assert tree(watched.raw) == {f"{PLANS}/a.xml": PLAN, f"{PLANS}/a.xml.tmp": PLAN}
+
+
+@pytest.mark.parametrize("how", ["delete", "rename"])
+def test_a_plan_added_before_the_old_one_is_removed(watched, how, capsys):
+    """Job 폴더의 계획을 바꿔 끼우는데 새 파일을 먼저 넣었다. 예전에는 옛 파일을 지워도 다시 켤 때까지 옛 계획에 연결돼 있었다."""
+    second = FOLDER.replace("/1", "/2")
+    old = watched.write(f"{FOLDER}/XML/old.xml", PLAN)
+    watched.write(f"{second}/XML/old.xml", PLAN)
+    watched.write(*JOB_FILES["workmodel"])                       # 장비 XML 은 계획이 아니다
+    watched.settle()
+    watched.write(f"{FOLDER}/XML/new.xml", REVISED)
+    watched.settle()
+    assert ("O1234", nc_hash(PLAN), "STEPNC_XML", (FOLDER, second)) in watched.plans()       # 계획이 둘이면 먼저 연결된 쪽
+    os.remove(old) if how == "delete" else os.rename(old, old + ".tmp")
+    watched.settle()
+    assert f"[공정계획] {FOLDER} 이(가) 따르던 계획 파일이 없어져, 남아 있는 계획을 다시 읽습니다: new.xml\n" in capsys.readouterr().out
+    expected = sorted([("O1234", nc_hash(REVISED), "STEPNC_XML", (FOLDER,)), ("O1234", nc_hash(PLAN), "STEPNC_XML", (second,))])
+    assert watched.plans() == expected
+    watched.rescan()
+    assert watched.plans() == expected
+
+
+def test_other_files_of_the_job_do_not_change_its_plan(watched, monkeypatch):
+    """따르는 계획의 파일이 그대로 있으면, 다른 계획이나 NC 를 지워도 계획을 다시 읽지 않는다."""
+    watched.write(f"{FOLDER}/XML/a.xml", PLAN)
+    watched.settle()
+    other = watched.write(f"{FOLDER}/XML/b.xml", REVISED)
+    nc = watched.write(f"{FOLDER}/NC/O1234.nc", NC_TEXT)
+    watched.settle()
+    before = watched.plans()
+    monkeypatch.setattr(watched.handler, "process_xml", lambda *a: pytest.fail("다시 읽었다"))
+    for path in (nc, other):
+        os.remove(path)
+    watched.settle()
+    assert watched.plans() == before
+
+
+@pytest.mark.parametrize("planned", [False, True], ids=["nc job", "planned job"])
+def test_nothing_is_left_for_the_next_start_after_renaming(watched, planned):
+    """Job 의 파일 이름을 모두 바꿨다. 자료는 그대로이고, 다시 켜서 폴더를 처음부터 읽은 것과 같은 상태다."""
+    kinds = ["nc", "tdms", "workmodel", *(["plan"] if planned else [])]
+    for name in kinds:
+        watched.write(*JOB_FILES[name])
+    watched.settle()
+    assert watched.daemon() == 1
+    before = {**watched.job(), "plans": watched.plans()}
+    for name in kinds:
+        path = at(watched.raw, JOB_FILES[name][0])
+        os.rename(path, path.with_name("new " + path.name))
+    watched.settle()
+    again = watched.daemon()
+    assert {**watched.job(), "plans": watched.plans()} == before
+    state = watched.dump()
+    watched.rescan()
+    assert (watched.daemon(), again) == (0, 0)                   # 수백 MB 짜리를 이름 때문에 다시 변환하지 않는다
+    assert watched.dump() == state
+
+
+def test_a_renamed_folder_waits_for_the_next_start(watched):
+    """폴더 이름을 바꾼 것은 다시 켤 때 새 폴더로 읽는다. 그 자리에서 옛 폴더를 되살리거나 Job 을 새로 만들지 않는다."""
+    watched.write(f"{PLANS}/a.xml", PLAN)
+    watched.write(*JOB_FILES["nc"])
+    watched.settle()
+    before = watched.dump()
+    os.rename(at(watched.raw, FOLDER), at(watched.raw, "Synth/Part/9"))
+    watched.settle()
+    # 임시 파일의 이름이 바뀐 것은 무엇이 지워진 것이 아니다. 감시 폴더나 부품 폴더 전체를 되살릴 까닭이 없다
+    for folder in ("", "Synth/Part/CAD_Files/"):
+        path = watched.write(f"{folder}note.tmp", "x")
+        os.rename(path, path.replace(".tmp", ".md"))
+    path = watched.write("A1B2C3D4", "x")
+    os.rename(path, path + ".md")
+    watched.settle()
+    assert watched.dump() == before and not at(watched.raw, FOLDER).exists()
 
 
 # ---------------------------------------------------------------------------

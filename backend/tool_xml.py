@@ -24,8 +24,8 @@ from lxml import etree
 
 from tool_assignment import _match_key
 from tool_inserter import (ALLOWED_CLASSES, TOOL_COLUMNS, ToolMasterError, _cell_out, _normalize_row, _tool_label,
-                           tool_domain_of)
-from xml_safe import canonical_sha256, read_limited, read_xml, safe_xml_parser
+                           is_python_literal, tool_domain_of)
+from xml_safe import canonical_sha256, element_at, read_limited, read_xml, safe_xml_parser
 
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL_XSD_PATH = os.path.join(PROJECT_ROOT, "docs", "schemas", "iso14649_tool_v1.xsd")
@@ -114,9 +114,12 @@ def _forbidden_character(value):
 
 def _schema_problem(error, tool):
     """XSD 오류 한 건을 칸 이름이 있는 문장으로. 값이 틀린 까닭은 CSV 검사와 같은 문장을 쓴다."""
-    path = error.path.split("/")[2:]
-    element = tool.xpath("/".join([".", *path]))[0]
+    element = element_at(tool, "/".join([".", *error.path.split("/")[2:]]))
+    if element is None:
+        return error.message
     name = etree.QName(element).localname
+    if etree.QName(element).namespace:
+        return f"{name}: 이름공간(xmlns)이 붙은 태그는 받지 않습니다. 접두어와 xmlns 를 빼고 적으세요"
     raw = error.message.split(": ", 1)[-1]              # 앞의 "Element 'xxx': " 는 칸 이름과 겹친다
     attribute = re.search(r", attribute '([^']+)'", error.message.split(": ", 1)[0])
     if attribute:
@@ -288,6 +291,9 @@ def _read_tool(tool, seen_codes):
 
     row, found = _normalize_row(read_tool_cells(tool))
     problems = [f"{line_of(column)}행 {column}: {why}" for column, why in found]
+    problems += [f"{leaf.sourceline}행 {leaf.tag}: 값이 아니라 프로그램이 적은 빈 값입니다 ('{leaf.text.strip()}'). 모르는 "
+                 "값이면 태그를 지우세요" for name in EXTENSION_TAGS for box in tool.iterfind(name)
+                 for leaf in box.iter(etree.Element) if leaf.text and is_python_literal(leaf.text)]
     if all(value is None for value in row.values()):
         problems.append(f"{tool.sourceline}행 <{tool.tag}>: 값이 하나도 없는 공구입니다. 아는 값을 적거나 태그를 지우세요")
     code = row["tool_code"]

@@ -205,6 +205,11 @@ def _read_table(file_path):
     return header, body
 
 
+def is_python_literal(value) -> bool:
+    """값 대신 파이썬의 None · [] 를 글자로 적은 것인지. 외부 프로그램이 모르는 값을 이렇게 적는다."""
+    return value.strip().strip("'\"") in ("None", "[]")
+
+
 def _to_decimal(raw, precision, scale):
     try:
         value = Decimal(raw)
@@ -244,6 +249,8 @@ def _normalize_row(cells_by_name):
                 code = canonical_tool_code(raw)
                 if code is None:
                     raise ValueError(f"T번호 형식이 아닙니다 ('{raw}', 예: T06). 미장착이면 비워 두세요")
+                if tool_code_number(code) == 0:     # 워킹스텝의 0번은 '번호를 모름' 이다. 이 공구는 어디에도 이어지지 않는다
+                    raise ValueError(f"0번은 공구가 없다는 뜻이라 쓸 수 없습니다 ('{raw}', T01 ~ T99). 미장착이면 비워 두세요")
                 row[col] = code
             elif col == "iso14649_class":
                 value = raw.upper()
@@ -268,6 +275,9 @@ def _normalize_row(cells_by_name):
                 limit = _STRING_LIMITS.get(col)
                 if limit and len(raw) > limit:
                     raise ValueError(f"{limit}자를 넘습니다 ({len(raw)}자)")
+                if is_python_literal(raw):
+                    raise ValueError(f"값이 아니라 프로그램이 적은 빈 값입니다 ('{raw}'). 모르는 값이면 비워 두세요"
+                                     + (". 코팅이 없는 공구면 Uncoated 로 적습니다" if col == "coating_type" else ""))
                 row[col] = raw
         except ValueError as e:
             row[col] = None

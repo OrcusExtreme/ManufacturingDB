@@ -62,6 +62,16 @@ def read_xml(xml: bytes | str, **options):
     return root
 
 
+def element_at(node, path):
+    """XSD 오류의 경로(error.path)가 가리키는 태그. '/' 로 시작하면 node 의 문서 전체에서, 아니면 node 에서부터 본다. 없으면 None.
+
+    <x:note> 처럼 접두어를 쓴 태그는 경로에도 접두어가 그대로 나온다. 접두어의 뜻을 함께 주지 않으면 XPathEvalError 가 난다.
+    """
+    root = node.getroottree().getroot()
+    prefixes = {prefix: uri for found in root.iter(etree.Element) for prefix, uri in found.nsmap.items() if prefix}
+    return next(iter(node.xpath(path, namespaces=prefixes)), None)
+
+
 def read_machine_xml(source):
     """장비가 만든 XML(<WorkModel>)의 루트 요소. source 는 파일 경로나 바이트열이다.
 

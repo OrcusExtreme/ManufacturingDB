@@ -469,6 +469,49 @@ def test_program_of_the_plan_is_compared(shop):
     choose(screen, right).silent("프로그램이 다릅니다", "warning")
 
 
+def test_the_nc_of_another_job_is_not_compared(shop):
+    """한 계획을 쓰는 두 Job. DB 에는 먼저 온 1번 Job 의 NC 만 붙어 있다. 예전에는 2번 Job 을 그 NC 와 견주어 틀린 경고를 냈다."""
+    second = FOLDER.replace("/1", "/2")
+    for folder in (FOLDER, second):
+        shop.put(f"{folder}/XML/a.xml", PLAN)
+    shop.put(f"{FOLDER}/NC/O9999.nc", NC_TEXT.replace("O1234", "O9999"))
+    [plan] = shop.ids()
+    assert shop.archive(plan)["nc_raw_path"] == f"{FOLDER}/NC/O9999.nc"
+    first = job_screen("1").upload("uploader_tdms", TDMS_NAME, shop.tdms)
+    first.says("이 Job 에 이미 들어간 NC는 `O9999.nc` 입니다", "warning")
+    job_screen("2").upload("uploader_tdms", TDMS_NAME, shop.tdms).silent("O9999")
+    # 자기 NC 가 있으면 그것과 견준다. 원본에서 지워졌으면 보관소의 것이다
+    shop.put(f"{second}/NC/O1234.nc", NC_TEXT)
+    for root in (None, shop.raw):
+        if root is not None:
+            (root / second / "NC" / "O1234.nc").unlink()
+        job_screen("2").upload("uploader_tdms", TDMS_NAME, shop.tdms).silent("O9999")
+        assert data_upload._job_programs(2) == (None, "O1234.nc")
+    # 폴더에 없으면 DB 의 NC 가 자기 것일 때만 쓴다
+    for number, seen in ((1, "O9999.nc"), (2, None)):
+        for root in (shop.raw, shop.vault):
+            for path in (root / "Synth/Part" / str(number) / "NC").iterdir() if (root / "Synth/Part" / str(number) / "NC").exists() else ():
+                path.unlink()
+        assert data_upload._job_programs(number) == (None, seen)
+    assert data_upload._job_programs(99) == (None, None)
+
+
+def test_what_happened_to_the_stock_is_told_after_an_upload(shop):
+    """소재 크기를 바꾸면서 올렸다. 다시 판단한 Workplan 과 그대로 둔 공정계획의 수를 '소재 정보만 저장' 과 같이 알린다."""
+    shop.put(f"{PLANS}/a.xml", PLAN)
+    shop.put(f"{FOLDER}/NC/O1234.nc", NC_TEXT)
+    screen = job_screen()
+    boxes = [box.key for box in screen.at.number_input if box.key.startswith("dl_stock_")]
+    for key, value in zip(boxes, (150.0, 101.0, 28.0), strict=True):
+        screen.do(screen.at.number_input(key=key).set_value(value))
+    screen.upload("uploader_nc", "O1234.nc", NC_TEXT.encode()).upload("uploader_tdms", TDMS_NAME, shop.tdms)
+    submit(screen).says("소재 크기를 150 × 101 × 28 mm (corner) 로 저장하고 워킹스텝 가공 형상을 다시 판단했습니다 "
+                        "(Workplan 1개, 공정계획 XML 로 만든 1개는 그대로).", "success")
+    assert shop.part()["stock_x"] == 150.0
+    screen = job_screen().upload("uploader_nc", "O1234.nc", NC_TEXT.encode()).upload("uploader_tdms", TDMS_NAME, shop.tdms)
+    submit(screen).silent("소재 크기를", "success")                                         # 바꾸지 않았으면 말하지 않는다
+
+
 def test_picked_tools_are_compared_with_the_plan(shop):
     with shop.engine.begin() as conn:
         conn.execute(Tool.__table__.insert().values(tool_code=None, iso14649_class="ENDMILL", cutter_diameter=10, number_of_teeth=3))

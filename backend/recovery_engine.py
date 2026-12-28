@@ -10,7 +10,7 @@ from DB.models import (
     LogFileArchive, CadFileArchive, Tool, Workplan, Part
 )
 import job_layout
-from job_manager import PLAN_SOURCE_STEPNC, is_protected_plan, job_nc_files
+from job_manager import PLAN_SOURCE_STEPNC, is_nc_of_job, is_protected_plan, job_nc_files
 from parsers.stepnc_xml_parser import find_plan_file, plan_file_name, plan_hash_of
 from vault_manager import get_abs_vault_path, get_abs_raw_data_path, get_rel_raw_data_path
 import vault_layout
@@ -146,9 +146,8 @@ def get_job_archive_files(job_id):
 def _already_has(dest_dir, kind, extensions, xml_kind=None):
     """해당 분류 폴더에 그 종류의 파일이 이미 있으면 True.
 
-    Vault 는 XML 을 항상 'metadata.xml' 이라는 표준 이름으로 보관하므로, 원본이 멀쩡히
-    있는 폴더에 복원을 한 번 더 돌리면 원래 파일 옆에 metadata.xml 이 하나 더 생겼다.
-    NC 도 program_code 로 이름을 만들어 원본 파일명과 다를 수 있다. 파일 이름이 아니라
+    보관소에 사본이 없어 DB 에서 되살리는 장비 XML 은 원래 이름을 몰라 'metadata.xml' 이 된다. 그래서 원본이 멀쩡히
+    있는 폴더에 복원을 한 번 더 돌리면 원래 파일 옆에 metadata.xml 이 하나 더 생겼다. 파일 이름이 아니라
     '그 종류가 이미 있는지'로 판단해야 복원이 몇 번을 돌아도 같은 결과가 된다.
 
     XML/ 에는 장비 XML 과 공정계획 사본이 함께 있다. xml_kind 로 어느 쪽인지 주지 않으면 하나가 다른 하나를 가려서,
@@ -160,20 +159,6 @@ def _already_has(dest_dir, kind, extensions, xml_kind=None):
     suffixes = tuple(e.lower() for e in extensions)
     return any(n.lower().endswith(suffixes) and (xml_kind is None or vault_layout.is_xml_kind(os.path.join(folder, n), xml_kind))
                for n in os.listdir(folder) if os.path.isfile(os.path.join(folder, n)))
-
-
-def _is_nc_of_job(job, archive):
-    """Workplan 에 저장된 NC 가 이 Job 의 것인지.
-
-    NC 로 만든 Workplan 은 NC 의 내용이 곧 신원이라 늘 그렇다. 공정계획은 여러 Job 이 함께 쓰고 저장된 NC 는 그중 한
-    Job 의 것이다. 다른 Job 의 NC 를 넣으면 다시 수집할 때 그 Job 의 가공 구간이 엉뚱한 NC 로 판별된다.
-    """
-    if not is_protected_plan(job.workplan):
-        return True
-    used = (job.machining_window or {}).get("nc_sha256")
-    if used:
-        return used == archive.nc_file_sha256
-    return (archive.nc_raw_path or "").lower().startswith(f"{job.source_folder}/".lower())
 
 
 def _put_plan(session, workplan_id, plan_xml_hash, destination):
@@ -291,7 +276,7 @@ def _restore_job_files(session, job, dest_dir, raw_root, folder_name):
     if job.workplan_id and not _already_has(dest_dir, job_layout.NC_DIR, ('.nc',)):
         wp_archive = session.query(WorkplanFileArchive).filter_by(
             workplan_id=job.workplan_id).first()
-        if wp_archive and wp_archive.nc_file_content and _is_nc_of_job(job, wp_archive):
+        if wp_archive and wp_archive.nc_file_content and is_nc_of_job(job, wp_archive):
             nc_name = (os.path.basename(str(wp_archive.nc_raw_path).replace("\\", "/"))
                        if wp_archive.nc_raw_path else f"WP{job.workplan_id}.nc")
             nc_dest = os.path.join(

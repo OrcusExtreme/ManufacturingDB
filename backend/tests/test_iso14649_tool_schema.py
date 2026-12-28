@@ -236,7 +236,7 @@ def _boundary_values(column):
     elif column == "hand_of_cut":
         good, bad = list(HAND_OF_CUT_VALUES), ["UP", "None"]
     elif column == "tool_code":
-        good, bad = ["T6", "T06", "T006", "T99"], ["T100", "T", "X6", "T6_10", "T-6", "None"]
+        good, bad = ["T6", "T06", "T006", "T99", "T10"], ["T100", "T", "X6", "T6_10", "T-6", "None", "T0", "T00", "T000"]
     elif column == "coolant_through":
         good, bad = ["1", "0"], ["2", "None", "[]", "yes!"]
     else:

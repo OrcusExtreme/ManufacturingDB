@@ -24,7 +24,7 @@ def render_home_view(on_navigate, show_erd_dialog_fn):
 
     with col_title:
         st.markdown("<h1 style='margin:0; padding:0;'>공작기계지능화실험실 제조 DB 대시보드</h1>", unsafe_allow_html=True)
-        st.caption("v3.3.6")
+        st.caption("v3.3.7")
 
     st.divider()
 
@@ -68,7 +68,7 @@ def render_home_view(on_navigate, show_erd_dialog_fn):
     with r2_c1:
         with st.container(border=True):
             st.markdown("##### :material/table_chart: DB 테이블")
-            st.caption("14개 테이블 그리드 조회, 다중 필터링 및 직접 수정")
+            st.caption("15개 테이블 조회 · 검색 · CSV 내보내기 · 직접 수정")
             if st.button("바로가기 →", key="qa_db_explorer", width="stretch"):
                 on_navigate("DB 테이블")
 
@@ -89,6 +89,6 @@ def render_home_view(on_navigate, show_erd_dialog_fn):
     with r2_c4:
         with st.container(border=True):
             st.markdown("##### :material/schema: DB 관계도 (ERD)")
-            st.caption("14개 테이블 인터랙티브 ERD 관계도 다이얼로그")
+            st.caption("15개 테이블 인터랙티브 ERD 관계도 다이얼로그")
             if st.button("관계도 열기 →", key="qa_show_erd", width="stretch"):
                 show_erd_dialog_fn()

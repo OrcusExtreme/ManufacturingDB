@@ -4,16 +4,17 @@ import job_layout
 from DB.database import SessionLocal
 # 공구 마스터(tool 테이블)는 공구 마스터 엑셀 업로드(tool_inserter.py)만이 생성/수정/삭제한다.
 # XML 파서가 실수로 공구 행을 만들거나 바꾸지 못하도록 Tool 모델 자체를 import하지 않는다.
-from DB.models import Part, Workplan, Workingstep, Job, WorkplanFileArchive, JobFileArchive
-from vault_manager import archive_file, get_rel_raw_data_path
+from DB.models import Part, Workplan, Workingstep, Job, JobFileArchive
+from vault_manager import archive_file, is_inside_vault
 from file_archive import get_or_create_workplan_archive
 from integrity import sha256_bytes
 from tool_codes import format_tool_code, index_by_number, tool_number_from_label
-from job_manager import (NC_BLOB_LIMIT, UNKNOWN_MATERIAL, canonical_material, ensure_env_memo, find_folder_job,
-                         is_protected_plan, is_shared, is_stale_nc, lock_part, material_is_known, nc_content_hash,
-                         rank_nc_files, settle_left_workplan, tdms_program)
+from job_manager import (UNKNOWN_MATERIAL, canonical_material, ensure_env_memo, find_folder_job, is_protected_plan,
+                         is_shared, is_stale_nc, job_nc_files, lock_part, material_is_known, nc_content_hash,
+                         settle_left_workplan, store_nc, tdms_program)
 from parsers.stepnc_xml_parser import (STEPNC_FOREIGN, STEPNC_PLAN, TOOL_MASTER, StepNcPlanError, detect_xml_kind,
                                        parse_stepnc_xml, read_plan)
+from tdms_alignment import same_program
 from xml_safe import read_machine_xml
 
 
@@ -34,6 +35,12 @@ def _upsert_workplan(db, part_code, program_code, nc_hash, nc_file_path, nc_bina
 
     이름만 같고 내용이 다른 NC 파일은 해시로 구분한다. job 은 이 XML 의 Job 이다 (처음 보는 폴더면 None).
     """
+    # 이번에 NC 를 찾지 못했다고 이미 아는 NC 를 버리지 않는다. 예전에는 해시 없는 Workplan 을 새로 만들어 Job 을 옮겼고,
+    # 폴더에 백업으로 이름 지은 NC 만 있으면 NC 파서가 그것을 다시 고쳐서 수집기를 켤 때마다 Workplan 이 바뀌었다.
+    current = job.workplan if job is not None else None
+    if nc_hash == "NOHASH" and current is not None and same_program(current.program_code, program_code):
+        return current, False
+
     workplan = db.query(Workplan).filter(
         Workplan.part_code == part_code,
         Workplan.program_code == program_code,
@@ -55,10 +62,7 @@ def _upsert_workplan(db, part_code, program_code, nc_hash, nc_file_path, nc_bina
             workplan = None
         if workplan:
             workplan.nc_hash = nc_hash
-            if nc_file_path:
-                wp_arc = get_or_create_workplan_archive(db, workplan.workplan_id)
-                if not wp_arc.nc_raw_path:
-                    wp_arc.nc_raw_path = get_rel_raw_data_path(nc_file_path)
+            store_nc(get_or_create_workplan_archive(db, workplan.workplan_id), nc_file_path, nc_binary_data)
             db.flush()
             print(f"    - 뒤늦게 확보한 NC 해시({nc_hash})를 기존 Workplan({workplan.workplan_id})에 반영했습니다.")
 
@@ -69,21 +73,9 @@ def _upsert_workplan(db, part_code, program_code, nc_hash, nc_file_path, nc_bina
     db.add(workplan)
     db.flush()   # 자동 증가 workplan_id 확보
 
-    # 보관소 사본은 원본과 같은 자리에 같은 이름으로 들어간다 (archive_file).
-    nc_binary_data_to_save = None
+    archive = get_or_create_workplan_archive(db, workplan.workplan_id)
     if nc_file_path:
-        archive_file(nc_file_path)
-        if nc_binary_data and len(nc_binary_data) <= NC_BLOB_LIMIT:
-            nc_binary_data_to_save = nc_binary_data
-        elif nc_binary_data:
-            print(f"    - [알림] NC 파일이 15MB를 초과하여 DB 내부 저장을 생략합니다.")
-
-    db.add(WorkplanFileArchive(
-        workplan_id=workplan.workplan_id,
-        nc_raw_path=get_rel_raw_data_path(nc_file_path) if nc_file_path else None,
-        nc_file_content=nc_binary_data_to_save,
-        nc_file_sha256=sha256_bytes(nc_binary_data_to_save) if nc_binary_data_to_save else None
-    ))
+        store_nc(archive, nc_file_path, nc_binary_data)
     db.flush()
     return workplan, True
 
@@ -141,17 +133,16 @@ def parse_xml(file_path, job_id):
         existing_job = find_folder_job(db, job_id)
         program_code = root.findtext('ProgramCode') or 'Unknown'
 
-        # 같은 Job 폴더의 기준 NC (job_manager.rank_nc_files — NC 파서와 같은 규칙이라야 서로 다른 파일로 번갈아 바꾸지 않는다).
-        # XML 은 XML/ 하위에, NC 는 NC/ 하위에 있으므로 Job 폴더까지 올라가서 찾는다.
+        # 같은 Job 폴더의 기준 NC (job_manager.job_nc_files — NC 파서와 같은 규칙이라야 서로 다른 파일로 번갈아 바꾸지 않는다).
+        # XML 은 XML/ 하위에, NC 는 NC/ 하위에 있으므로 Job 폴더까지 올라가서 찾는다. 원본에서 지워졌으면 보관소의 것이다.
         # 백업·이전 판 NC(is_stale_nc)는 매핑하지 않는다.
-        job_dir = job_layout.job_dir_of(file_path)
-        nc_files = rank_nc_files(job_layout.find_files(job_dir, job_layout.NC_DIR, ('.nc',)),
-                                 tdms_program(existing_job) or program_code)
+        nc_files = job_nc_files(existing_job, tdms_program(existing_job) or program_code,
+                                folder=job_layout.job_dir_of(file_path))
         nc_file_path = nc_files[0] if nc_files and not is_stale_nc(nc_files[0]) else None
 
         nc_hash = "NOHASH"
         nc_binary_data = None
-        if nc_file_path and os.path.exists(nc_file_path):
+        if nc_file_path:
             with open(nc_file_path, 'rb') as f:
                 nc_binary_data = f.read()
             nc_hash = nc_content_hash(nc_binary_data)       # 이름이 같고 내용이 다른 NC 를 가린다
@@ -214,9 +205,8 @@ def parse_xml(file_path, job_id):
         # 신규/기존 어느 경로로 왔든 이후 로직이 쓰는 workplan_id를 일치시킨다.
         workplan_id = workplan.workplan_id
 
-        # 기존 Workplan 을 재사용한 갈래에서는 위에서 저장하지 않으므로 여기서 사본을 보장한다.
-        # (보관소 자리는 원본 경로와 같으므로 몇 번 불러도 같은 파일을 덮어쓸 뿐이다)
-        if nc_file_path:
+        # 보관소 사본을 남긴다 (자리는 원본 경로와 같으므로 몇 번 불러도 같은 파일을 덮어쓸 뿐이다).
+        if nc_file_path and not is_inside_vault(nc_file_path):
             archive_file(nc_file_path)
 
         # 공구 마스터 매핑 딕셔너리 구성 (tool_code -> tool_id)

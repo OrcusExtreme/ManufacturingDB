@@ -10,7 +10,7 @@
   <a href="https://www.sqlalchemy.org/"><img src="https://img.shields.io/badge/SQLAlchemy-2.0%2B-red.svg" alt="ORM" /></a>
   <a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-1.61%2B-FF4B4B.svg" alt="Frontend" /></a>
   <a href="https://www.iso.org/"><img src="https://img.shields.io/badge/Standard-ISO%2014649%20(STEP--NC)-green.svg" alt="Standard" /></a>
-  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.6-brightgreen.svg" alt="Release" /></a>
+  <a href="https://github.com/OrcusExtreme/ManufacturingDB"><img src="https://img.shields.io/badge/Release-V3.3.7-brightgreen.svg" alt="Release" /></a>
 </p>
 
 공작기계지능화실험실(Machine Tool Intelligence Lab)의 **통합 제조 데이터베이스 및 가공 데이터 분석 시스템**입니다.  
@@ -72,7 +72,7 @@
 
 ### 7. 제조 DB REST API 서버 (Port 8000)
 - 외부 시스템, 연계 분석 장비 및 AI/LLM 파이프라인 연동을 위한 FastAPI 기반 RESTful 서비스
-- **전체 데이터 익스포트 (`GET /api/v1/export/all`)**: 15개 테이블의 전체 가공 및 계측 데이터를 단일 JSON으로 추출
+- **전체 데이터 익스포트 (`GET /api/v1/export/all`)**: 가공 · 계측 · 파일 기록 테이블 16개를 단일 JSON으로 추출 (파일 원문과 비밀번호는 제외)
 - **계층형 프로필 조회 (`GET /api/v1/jobs/{job_id}/full`)**: 공정 계획, 공구 매핑, 로그, 조도, 품질 데이터를 계층 구조의 단일 컨텍스트로 제공
 - **ISO 14649 XML 내려받기**: 공정계획(`/workplans/{workplan_id}/xml`), 공구 하나(`/tools/{tool_id}/xml`), 공구 마스터 전체(`/tools/export/xml`), 빈 템플릿(`/tools/templates/{iso14649_class}`) — [전체 목록](#5-iso-14649-xml-공구--공정계획)
 - **OpenAPI / Swagger UI (`http://localhost:8000/docs`)**: 인터랙티브 API 문서 및 스키마 명세 지원
@@ -114,7 +114,7 @@
     ├─ integrity_monitor — 30분 주기 백그라운드 SHA-256 무결성 검증
     └─ 오류 격리 ─▶ data/failed_data (DLQ)
          │
-         ├──▶ MySQL RDBMS (SQLAlchemy ORM)   15개 테이블 정규화 데이터 적재
+         ├──▶ MySQL RDBMS (SQLAlchemy ORM)   18개 테이블 정규화 데이터 적재
          ├──▶ Archive Vault                  원본 파일 보관소 (프로젝트 외부)
          └──▶ MySQL LONGBLOB                 주요 메타/형상 원본 파일 (15MB 이하)
 
@@ -223,7 +223,7 @@ ManufacturingDB/
 │   ├── normalize_name_casing.py      #   디렉터리 대소문자 표준화 도구
 │   ├── DB/
 │   │   ├── database.py               #   SQLAlchemy 엔진 및 세션 설정
-│   │   ├── models.py                 #   ORM 스키마 정의 (15개 테이블)
+│   │   ├── models.py                 #   ORM 스키마 정의 (18개 테이블)
 │   │   ├── schema_patch.py           #   기동 시 스키마 테이블/컬럼 자동 보정 패치
 │   │   └── sync_column_comments.py   #   models.py 주석을 운영 DB 컬럼·표 주석에 반영 (미리보기 / --apply)
 │   ├── parsers/                      #   자료 유형별 파서
@@ -506,7 +506,7 @@ python installer\build_installer.py --rebuild-runtime   # 동봉 파이썬을 �
    - 업로드 시점에 가공 분류, 환경 데이터(온습도, 작업자, 이상 소음 등), 품질 점검(치수공차, 합불 판정) 동시 입력
    - 온습도 미입력 시 가공 시작 시각 기준 기상 모델 격자 데이터 자동 수집 연동
 6. **DB 테이블 탐색기**:
-   - 인터랙티브 ERD 연동 테이블 실시간 조회, 다중 조건 필터링, 컬럼 정렬 및 CSV 내보내기
+   - 인터랙티브 ERD 에서 고른 테이블 실시간 조회, 행 수 제한, 표 안 검색, 컬럼 정렬 및 CSV 내보내기
    - 데이터 무결성 보호를 위해 테이블 직접 수정 시 관리자 인증 절차 적용
    - XML 원문과 바이너리는 표에 싣지 않고 한 행씩 골라 내려받기. 비밀번호 · 로그인 토큰의 해시는 보이지 않음
 7. **데이터 다운로드 센터**:
@@ -531,8 +531,8 @@ python installer\build_installer.py --rebuild-runtime   # 동봉 파이썬을 �
 ### 2. Job별 공구 매핑 및 제원 스냅샷 체계 (Job Tool Assignment)
 공구 마스터의 교체 및 포트 이동이 과거 가공 이력 데이터에 영향을 주지 않도록 스냅샷 기반의 매핑 구조를 제공합니다 (`backend/tool_assignment.py`).
 
-- **15번째 ORM 테이블 (`job_tool_assignment`)**: 가공 차수(`job_id`), 공구 번호(`tool_number`), 공구 ID(`tool_id`)와 함께 매핑 시점의 공구 제원(이름, 분류, 직경, 유효길이, 전장, 날수 등)을 독립 컬럼으로 스냅샷 저장합니다.
-- **마스터 교체 시 불변성**: 새로운 공구 마스터 CSV/XLSX 업로드로 `tool` 테이블이 전체 교체되더라도, 기존 Job의 공구 기록은 T번호가 아닌 **지정 당시의 제원 스냅샷**을 기준으로 새 마스터에서 일치하는 공구를 찾아 재연결합니다. 일치하는 공구가 없더라도 스냅샷 제원은 영구 보존됩니다.
+- **`job_tool_assignment` 테이블**: 가공 차수(`job_id`), 공구 번호(`tool_number`), 공구 ID(`tool_id`)와 함께 매핑 시점의 공구 제원(이름, 분류, 직경, 유효길이, 전장, 날수 등)을 JSON 한 칸(`tool_snapshot`)에, 그때의 공구 XML 을 `tool_spec_xml` 에 스냅샷으로 저장합니다.
+- **마스터 교체 시 불변성**: 새로운 공구 마스터(XML/CSV/XLSX) 업로드로 `tool` 테이블이 전체 교체되더라도, 기존 Job의 공구 기록은 T번호가 아닌 **지정 당시의 제원 스냅샷**을 기준으로 새 마스터에서 일치하는 공구를 찾아 재연결합니다. 일치하는 공구가 없더라도 스냅샷 제원은 영구 보존됩니다.
 
 ### 3. 가공 요약 계산 규칙 (TDMS + NC)
 Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니다 (`backend/tdms_visualizer.py`, `backend/tdms_alignment.py`, 출처는 `job.summary_source='TDMS'`).
@@ -590,13 +590,14 @@ Job 의 가공 요약은 TDMS CNC 채널(약 27Hz)과 NC 코드로 계산합니�
 **공정계획의 규칙**
 - **계획은 NC 가 바꾸지 않습니다.** 공정계획으로 등록한 Workplan(`plan_source='STEPNC_XML'`)의 워킹스텝은 XML 의 값 그대로이고, 그 Job 의 NC 는 첨부로만 남습니다. 같은 프로그램 이름의 NC Workplan 이 있으면 나란히 둡니다.
 - **내용이 같으면 같은 계획입니다.** 들여쓰기만 다른 파일을 다시 넣어도 하나로 남고, 값이 하나라도 다르면 다른 계획입니다. 같은 이름의 파일을 고쳐 넣으면 아직 Job 이 없는 계획은 그 자리에서 바뀌고, Job 이 있는 계획은 그대로 둔 채 새 계획이 더해집니다.
-- **Job 이 따르는 계획은 Job 폴더 `XML/` 의 계획 파일이 정합니다.** 화면에서 계획을 고르는 것도 이 파일을 놓는 일입니다. 그래서 보관소에서 폴더를 되돌려 다시 수집해도 같은 계획에 연결됩니다. 계획 파일은 Job 폴더에 하나만 둡니다.
+- **Job 이 따르는 계획은 Job 폴더 `XML/` 의 계획 파일이 정합니다.** 화면에서 계획을 고르는 것도 이 파일을 놓는 일입니다. 그래서 보관소에서 폴더를 되돌려 다시 수집해도 같은 계획에 연결됩니다. 계획 파일은 Job 폴더에 하나만 둡니다. 다른 계획으로 바꾸려면 새 파일을 넣고 옛 파일을 지웁니다 (순서는 상관없습니다).
 - 등록한 계획은 저절로 지워지지 않습니다. `STEPNC_Plans/` 의 파일만 지우면 수집기가 되돌리므로, 없애려면 먼저 `DB 테이블` 에서 Workplan 을 지웁니다 (그 계획에 연결된 Job 도 함께 지워지니 주의).
 - 한 파일에 `<work_plan>` 은 하나입니다. NC 에서 만들어 내보낸 XML(`generated_from="NC"`)은 계획으로 받지 않습니다.
 
 **공구 마스터의 규칙**
 - XML 이 정본입니다. 바꿀 때마다 보관소에 `공구 마스터.xml` 과 `공구 마스터.csv` 를 함께 남기고, 되돌릴 때는 XML 을 씁니다.
 - 공구 종류에 없는 칸에 값이 있으면(예: 드릴의 코너 R) CSV 로 올려도 받지 않습니다.
+- 글자 칸에 `None` · `[]` 가 그대로 적힌 파일과 공구 번호 `T00` 은 받지 않습니다.
 - 수집 폴더에서는 **맨 위에 놓은 파일만** 반영합니다.
 
 **REST API** (주소 앞에 `/api/v1`)
@@ -615,6 +616,30 @@ XML 로 적을 수 없는 공구나 워킹스텝이 없는 Workplan 은 `409` �
 ---
 
 ## 릴리즈 노트 (Release Notes)
+
+### [V3.3.7] - 2026-12-28
+V3.3.6 을 다시 점검해 찾은 **결함 7가지와 문서의 틀린 설명**을 고쳤습니다. DB 구조는 V3.3.6 과 같습니다.
+
+- **NC 를 보관소에서도 찾습니다** (`backend/job_manager.py`, `backend/parsers/xml_parser.py`):
+  - 원본 폴더에 NC 가 없는 Job(보관소에만 있음)은 수집기를 켤 때마다 장비 XML 이 Workplan 을 새로 만들고 워킹스텝을 공구당 한 행으로 줄였습니다. 이제 보관소의 NC 를 쓰고, 어디에도 없으면 지금 Workplan 을 그대로 둡니다
+  - 원본 폴더에 백업 이름의 NC(`O1234_old.nc`)만 남은 Job 도 같습니다
+- **수집 폴더에서 파일 이름을 바꾸면 바로 알아챕니다** (`backend/data_insert_recognization.py`):
+  - 임시 파일에 적은 뒤 이름을 바꿔 덮는 프로그램(엑셀 등)이 저장한 파일을 수집기가 놓쳤습니다. 이제 고친 파일로 보고 다시 읽습니다
+  - Job 이 따르는 공정계획 파일을 다른 계획으로 바꿔 넣을 때, 새 파일을 먼저 넣고 옛 파일을 지우면 옛 계획에 묶여 있었습니다. 이제 순서와 상관없이 남은 계획에 연결됩니다
+- **대시보드**:
+  - 공정계획과 사용 공구를 견줄 때 Workplan 에 저장된 NC(다른 Job 의 것일 수 있음)가 아니라 그 Job 의 NC 를 씁니다
+  - 자료를 올리면서 소재 정보를 함께 바꾸면, 저장한 결과와 다시 판단한 Workplan 수를 `소재 정보만 저장` 때처럼 알립니다
+  - `데이터 다운로드` 에서 공정계획 XML 을 만들지 못하면 틀린 줄과 까닭까지 보입니다
+- **공구 XML 검사** (`backend/tool_xml.py`, `backend/tool_inserter.py`): 네임스페이스가 붙은 태그가 있으면 검사가 오류로 멈추던 문제를 고치고, 줄 번호와 까닭으로 안내합니다. 공정계획 검사도 같습니다
+- **공정계획 검사** (`backend/parsers/stepnc_xml_parser.py`): 좌표 방식(`<coordinate_mode>`)과 공작물 원점(`<stock_origin>`)이 적히지 않은 계획은 어떤 값으로 읽었는지 알립니다. NC 로 만들어 내보내는 XML 에는 두 값을 적습니다
+- **REST API**: `GET /api/v1/tools/by-code/{tool_code}` 가 `T1` · `t1` · `1` 처럼 0 을 채우지 않은 번호도 받습니다
+- **테스트**: 고친 곳마다 예전 코드에서 실패하는 시험을 더했고, `verify_e2e_stepnc_xml.py` 에 파일 이름 바꾸기와 계획 바꿔 넣기를 넣었습니다
+
+**이전 판과 동작이 달라지는 점**
+
+1. 공구 마스터 파일의 글자 칸에 `None` · `[]` 같은 파이썬 값이 그대로 적혀 있으면 받지 않습니다. 코팅이 없는 공구는 `Uncoated` 로 적습니다. 인서트 · 홀더 칸도 같습니다.
+2. 공구 번호 `T0` · `T00` 은 받지 않습니다. NC 에서 '공구 없음' 을 뜻하는 번호입니다.
+3. 수집 폴더에서 파일 이름을 바꾸면 새 이름으로 다시 읽습니다. 등록된 공정계획(`STEPNC_Plans/`)의 이름을 바꿔도 계획은 하나로 남습니다. **폴더** 이름을 바꾼 것은 전처럼 수집기를 다시 켤 때 반영합니다.
 
 ### [V3.3.6] - 2026-12-27
 **ISO 14649 XML 로 공구와 밀링 공정계획을 넣고 내려받을 수 있습니다.** 공정계획(STEP-NC XML)을 가공 전에 등록하고, 그 계획을 따른 가공을 TDMS 만으로 기록해 계획과 실제를 비교합니다. NC + TDMS 로 쓰던 방식과 이미 쌓인 자료는 그대로입니다. 쓰는 법과 규칙은 [ISO 14649 XML](#5-iso-14649-xml-공구--공정계획)에 있습니다.

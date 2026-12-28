@@ -1,9 +1,7 @@
-import json
 import os
 
 import pandas as pd
 import streamlit as st
-from sqlalchemy import text
 
 import job_layout
 
@@ -170,8 +168,13 @@ def _save_part_stock(project_name, part_name, stock):
         db_s.close()
 
 
-def _kept_text(kept):
-    return f", 공정계획 XML 로 만든 {kept}개는 그대로" if kept else ""
+def _stock_saved_text(stock, resynced, kept):
+    """소재 크기를 저장한 결과 한 문장. 공정계획의 형상은 계획이 정하므로 다시 판단하지 않는다(kept)."""
+    saved = f"소재 크기를 {_stock_text(stock)} 로 저장"
+    if not resynced and not kept:       # 새 부품
+        return f"{saved}했습니다."
+    plans = f", 공정계획 XML 로 만든 {kept}개는 그대로" if kept else ""
+    return f"{saved}하고 워킹스텝 가공 형상을 다시 판단했습니다 (Workplan {resynced}개{plans})."
 
 
 def _stock_text(stock):
@@ -368,28 +371,22 @@ def _read_uploaded_nc_program(upload):
 
 
 def _job_programs(job_pk):
-    """이미 수집된 자료의 (TDMS 에서 가공한 프로그램, NC 첫머리 프로그램). 모르면 None."""
-    tdms_program = nc_program = None
+    """이미 수집된 자료의 (TDMS 에서 가공한 프로그램, NC 첫머리 프로그램). 모르면 None.
+
+    NC 는 이 Job 의 것만 본다. 공정계획을 함께 쓰는 Job 들은 DB 에 저장된 NC 가 그중 한 Job 의 것이라, 그것을 읽으면 다른 Job 의
+    프로그램과 견주게 된다.
+    """
+    from DB.database import SessionLocal
+    from DB.models import Job
+    from job_manager import job_nc_content, tdms_program
+
     try:
-        with engine.connect() as conn:
-            window = conn.execute(text("SELECT machining_window FROM job WHERE job_id = :j"),
-                                  {"j": job_pk}).scalar()
-            # 프로그램 이름은 첫머리에만 있으므로 NC 원본의 앞부분만 읽는다
-            head = conn.execute(text(
-                "SELECT SUBSTRING(a.nc_file_content, 1, 4096) FROM workplan_file_archive a "
-                "JOIN job j ON j.workplan_id = a.workplan_id WHERE j.job_id = :j"), {"j": job_pk}).scalar()
-    except Exception:
+        with SessionLocal() as db:
+            job = db.get(Job, int(job_pk))
+            return tdms_program(job), nc_program_name(job_nc_content(db, job) or b"")
+    except Exception as e:      # 읽지 못하면 비교하지 않을 뿐이다
+        print(f"[데이터 삽입] Job {job_pk} 의 프로그램을 읽지 못했습니다: {e}")
         return None, None
-    if isinstance(window, str):
-        try:
-            window = json.loads(window)
-        except ValueError:
-            window = None
-    if isinstance(window, dict):
-        tdms_program = window.get("program_name")
-    if head:
-        nc_program = nc_program_name(bytes(head))
-    return tdms_program, nc_program
 
 
 def _render_program_check(file_tdms, file_nc, job_pk, job_plan):
@@ -694,8 +691,7 @@ def render_data_upload():
                                 flash.append(f"소재를 `{saved}` 로 저장했습니다." if saved else "바뀐 소재가 없습니다.")
                             if stock_change:
                                 changed, resynced, kept = _save_part_stock(project_name, part_name, stock_pick)
-                                flash.append(f"소재 크기를 {_stock_text(stock_pick)} 로 저장하고 워킹스텝 가공 형상을 "
-                                             f"다시 판단했습니다 (Workplan {resynced}개{_kept_text(kept)})." if changed
+                                flash.append(_stock_saved_text(stock_pick, resynced, kept) if changed
                                              else "바뀐 소재 크기가 없습니다.")
                         except Exception as e:
                             st.error(f"소재 정보를 저장하지 못했습니다: {e}")
@@ -913,9 +909,11 @@ def render_data_upload():
             st.warning(f"소재를 저장하지 못했습니다 (파일 업로드는 계속합니다): {e}")
     # 소재 크기도 파일을 놓기 전에 적는다 — 수집기가 NC 를 읽을 때 이 값으로 가공 형상을 판단한다.
     # 이미 들어간 이 부품의 워킹스텝도 새 소재 크기로 다시 판단한다.
+    stock_written = None
     if stock_change:
         try:
-            _save_part_stock(project_name, part_name, stock_pick)
+            changed, resynced, kept = _save_part_stock(project_name, part_name, stock_pick)
+            stock_written = _stock_saved_text(stock_pick, resynced, kept) if changed else None
         except Exception as e:
             st.warning(f"소재 크기를 저장하지 못했습니다 (파일 업로드는 계속합니다): {e}")
 
@@ -985,6 +983,8 @@ def render_data_upload():
                    icon=":material/assignment:")
     if material_written:
         st.success(f"소재 반영: 부품 `{part_name}` → `{material_written}`", icon=":material/category:")
+    if stock_written:
+        st.success(stock_written, icon=":material/straighten:")
     if attr_written:
         st.success("가공 기록 반영: " + " · ".join(attr_written), icon=":material/edit_note:")
     if tool_written:

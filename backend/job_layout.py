@@ -8,7 +8,7 @@
       ├─ STEPNC_Plans/                  ← Part 레벨 (공정계획 XML. 가공 전에 미리 넣어 둘 수 있다)
       └─ {JobID}/
            ├─ XML/                      ← 장비 메타데이터, 이 Job 이 따른 공정계획 XML 사본(하나)
-           ├─ Log/                      ← CNC 1Hz 상태 로그 (.log/.csv)
+           ├─ Log/                      ← CNC 상태 로그(10Hz) (.log/.csv)
            ├─ TDMS/                     ← 고주파 센서 원본
            ├─ NC/                       ← NC 프로그램
            ├─ Surface_Roughness/        ← 조도 측정 결과

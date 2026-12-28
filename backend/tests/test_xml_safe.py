@@ -21,7 +21,7 @@ if backend_dir not in sys.path:
     sys.path.append(backend_dir)
 
 from integrity import sha256_bytes, verify_content
-from xml_safe import (PEEK_BYTES, canonical_sha256, peek_root_tag, read_limited, read_machine_xml, read_xml,
+from xml_safe import (PEEK_BYTES, canonical_sha256, element_at, peek_root_tag, read_limited, read_machine_xml, read_xml,
                       safe_xml_parser)
 
 EXAMPLES = os.path.join(os.path.dirname(backend_dir), "docs", "schemas", "examples")
@@ -340,6 +340,20 @@ def test_machine_xml_reads_the_same_as_before(tmp_path, encoding):
     expected = _shape(ET.fromstring(data))
     assert _shape(read_machine_xml(data)) == _shape(read_machine_xml(str(path))) == expected
     assert read_machine_xml(data).findtext("ProgramName") == "O0911.nc"
+
+
+@pytest.mark.parametrize("xml, path, tag", [
+    ('<a><b/><b><c/></b></a>', "/a/b[2]/c", "c"),
+    ('<a><x:b xmlns:x="urn:x"><x:c/></x:b></a>', "/a/x:b/x:c", "{urn:x}c"),                # 접두어를 안에서 정했다
+    ('<a xmlns="urn:x"><b/></a>', "/*/*[1]", "{urn:x}b"),
+    ('<a><b/></a>', "/a/z", None),
+])
+def test_the_tag_an_error_points_to(xml, path, tag):
+    root = read_xml(xml)
+    found = element_at(root, path)
+    assert (found is not None and found.tag or None) == tag
+    if tag == "c":
+        assert element_at(root[1], "./c") is found                                # 태그에서 시작하는 경로
 
 
 def test_broken_machine_xml_is_still_a_syntax_error(tmp_path):

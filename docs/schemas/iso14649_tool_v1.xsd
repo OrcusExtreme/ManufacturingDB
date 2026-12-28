@@ -77,10 +77,10 @@
   <!-- 1.1 식별 -->
   <xs:simpleType name="ToolCodeType">
     <xs:annotation>
-      <xs:documentation xml:lang="ko">매거진 포트 T번호 → tool.tool_code. T6 과 T06 을 모두 받고 적재할 때 T06 으로 맞춘다 (backend/tool_codes.py). 미장착 재고는 태그를 뺀다.</xs:documentation>
+      <xs:documentation xml:lang="ko">매거진 포트 T번호 → tool.tool_code. T6 과 T06 을 모두 받고 적재할 때 T06 으로 맞춘다 (backend/tool_codes.py). 0번(T0 · T00)은 공구가 없다는 뜻이라 받지 않는다. 미장착 재고는 태그를 뺀다.</xs:documentation>
     </xs:annotation>
     <xs:restriction base="xs:token">
-      <xs:pattern value="T0*[0-9]{1,2}"/>
+      <xs:pattern value="T0*[1-9][0-9]?"/>
     </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="ManufacturerType">

@@ -412,6 +412,69 @@ def test_deleting_the_basis_does_not_promote_a_probe(shop):
     assert shop.daemon() == 0
 
 
+@pytest.mark.parametrize("left", [(), ("O2202.nc", PROBE), ("O1234_old.nc", B)], ids=["nothing", "probe", "backup"])
+@pytest.mark.parametrize("cleared", [False, True])
+def test_machine_xml_does_not_forget_a_deleted_nc(shop, left, cleared, capsys):
+    """TDMS 가 없는 Job 에서 수집기가 꺼진 동안 기준 NC 만 지워졌다. 장비 XML 은 원본 폴더만 보고 프로브 매크로를 고르거나
+    NC 를 모르는 것으로 하여, 수집기를 켤 때마다 새 Workplan 으로 Job 을 옮겼다."""
+    put_nc(shop, 1, A)
+    if left:
+        put_nc(shop, 1, left[1], left[0])
+    put_xml(shop, 1)
+    before = check(shop, {1: A})
+    os.remove(shop.raw / PART / "1" / "NC" / "O1234.nc")
+    if cleared:                                                 # DB 의 원본 칸이 비었어도 보관소의 NC 로 채운다
+        with shop.Session() as db:
+            db.query(WorkplanFileArchive).delete()
+            db.query(Workplan).one().nc_hash = "NOHASH"
+            db.commit()
+    for _restart in range(3):
+        shop.rescan()
+        assert look(shop) == before
+    assert "보관 생략" not in capsys.readouterr().out             # 보관소의 파일을 다시 보관하려 하지 않는다
+    put_nc(shop, 1, C)                                          # 다시 넣은 NC 가 보관소의 것보다 먼저다
+    check(shop, {1: C})
+
+
+def test_a_new_program_in_the_machine_xml_finds_its_nc_in_the_vault(shop):
+    """장비 XML 이 프로그램을 바꿔 적었다. 그 프로그램의 NC 가 보관소에만 남아 있어도 새 Workplan 에 원본과 자리가 적힌다."""
+    other = C.replace("O1234", "O5678")
+    put_nc(shop, 1, A)
+    put_nc(shop, 1, other, "O5678.nc")
+    put_xml(shop, 1)
+    os.remove(shop.raw / PART / "1" / "NC" / "O5678.nc")
+    put_xml(shop, 1, "O5678")
+    for _restart in range(2):
+        job = look(shop)[1]
+        assert (job["program"], job["hash"], job["nc"], job["path"]) == ("O5678", md5(other), other, f"{PART}/1/NC/O5678.nc")
+        assert job["steps"] == [(p["tool_number"], p["feed_rate"]) for p in parse_nc_cutting_conditions(other)]
+        shop.rescan()
+
+
+@pytest.mark.parametrize("first", ["nc", "xml"])
+def test_a_job_with_only_a_backup_nc_keeps_its_workplan(shop, first):
+    """백업으로 이름 지은 NC 뿐인 Job. 장비 XML 은 그 NC 를 쓰지 않는데, 그렇다고 NC 파서가 적어 둔 것을 지우지도 않는다."""
+    steps = [lambda: put_nc(shop, 1, A, "O1234_old.nc"), lambda: put_xml(shop, 1)]
+    for step in steps if first == "nc" else reversed(steps):
+        step()
+    before = check(shop, {1: A})
+    for _restart in range(3):
+        shop.rescan()
+        assert look(shop) == before
+
+
+def test_no_nc_left_anywhere(shop):
+    """원본과 보관소의 NC 가 모두 없어져도 DB 에 있는 NC 와 워킹스텝은 그대로다."""
+    put_nc(shop, 1, A)
+    put_xml(shop, 1)
+    before = look(shop)
+    for root in (shop.raw, shop.vault):
+        shutil.rmtree(root / PART / "1" / "NC")
+    for _restart in range(2):
+        shop.rescan()
+        assert look(shop) == before
+
+
 def test_empty_nc_is_not_converted_forever(shop):
     """빈 NC(0바이트)로는 판별할 것이 없다. 예전에는 'NC 가 생겼다' 며 5초마다 다시 변환했다."""
     put_nc(shop, 1, "")
@@ -505,6 +568,22 @@ def test_other_programs_are_not_called_versions(shop, capsys):
     for name, content in (("A.nc", PROBE), ("B.nc", PROBE.replace("O2202", "O2203"))):
         put_nc(shop, 1, content, name)
     assert "확인 필요" not in capsys.readouterr().out
+
+
+def test_the_vault_is_asked_when_only_a_backup_is_left(shop):
+    """원본 폴더에 백업만 남았으면 보관소의 기준 NC 가 먼저다. 보관소에도 백업뿐이거나 다른 프로그램뿐이면 원본 폴더의 것이다."""
+    for name, content in (("O1234_old.nc", B), ("Z.nc", PROBE)):
+        put_nc(shop, 1, content, name)
+    def first():
+        with shop.Session() as db:
+            path = job_manager.job_nc_files(db.query(Job).one(), "O1234.nc")[0]
+            return os.path.basename(path), path.startswith(str(shop.raw))
+    os.remove(shop.raw / PART / "1" / "NC" / "Z.nc")
+    assert first() == ("O1234_old.nc", True)
+    put_nc(shop, 1, A)
+    assert first() == ("O1234.nc", True)
+    os.remove(shop.raw / PART / "1" / "NC" / "O1234.nc")
+    assert first() == ("O1234.nc", False)
 
 
 def test_folder_comes_before_the_vault_when_nothing_matches(shop):
